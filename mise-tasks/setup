@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# What a clone needs before anything else works. jk's own links (profiles, skill,
+# completion) are `mise run jk:install`: they touch the home folder, so they stay separate.
+#MISE description="Sync the dev environment and install the git hooks"
+#MISE depends=["sync"]
+set -euo pipefail
+
+prek install --prepare-hooks

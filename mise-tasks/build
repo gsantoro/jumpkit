@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Test, lint, then build the wheel and sdist into dist/"
+#MISE depends=["test", "lint"]
+set -euo pipefail
+
+rm -rf dist
+uv build

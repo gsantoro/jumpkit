@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+# MISE description="Check that jk on PATH is this checkout, then run jk doctor"
+# USAGE long_about """
+# USAGE   Compares the `uv tool` install of jk with this checkout: it must be jumpkit, installed from this folder. Then runs `jk doctor` from the checkout, which checks the agents, the jk skill, the profile links and shell completion.
+# USAGE
+# USAGE   Inside this repo mise puts .venv/bin first on PATH, so a bare `jk` here is the dev copy; the check says so when it shadows the install.
+# USAGE   """
+# USAGE example "mise run doctor" header="Check the whole setup"
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def uv_tool_dir(*flags: str) -> Path:
+    out = subprocess.run(["uv", "tool", "dir", *flags], capture_output=True, text=True, check=True)
+    return Path(out.stdout.strip())
+
+
+tools, exe = uv_tool_dir(), uv_tool_dir("--bin") / "jk"
+target = exe.readlink() if exe.is_symlink() else None
+receipt = tools / "jumpkit" / "uv-receipt.toml"
+failed = False
+if target is None or not str(target).startswith(str(tools / "jumpkit")):
+    print(f"✗ {exe} -> {target or 'missing'}, not jumpkit  (fix: mise run install)")
+    failed = True
+elif not any(f'{k} = "{ROOT}"' in receipt.read_text() for k in ("directory", "editable")):
+    print(f"✗ jumpkit is not installed from {ROOT}  (fix: mise run install)")
+    failed = True
+else:
+    print(f"✓ {exe} is jumpkit from {ROOT}")
+found = shutil.which("jk")
+if found and Path(found) != exe:
+    print(f"· on PATH here: {found} (shadows the install in this shell)")
+failed |= subprocess.run(["uv", "run", "jk", "doctor"], cwd=ROOT, check=False).returncode != 0
+sys.exit(1 if failed else 0)

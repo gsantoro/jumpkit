@@ -1,0 +1,10 @@
+{
+  "name": "jumpkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The jumpkit skill as a pi package: write, check and list jk profiles",
+  "keywords": ["pi-package"],
+  "pi": {
+    "skills": ["./.claude/skills/jumpkit"]
+  }
+}

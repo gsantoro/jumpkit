@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "jumpkit",
+  "owner": {
+    "name": "gsantoro"
+  },
+  "plugins": [
+    {
+      "name": "jumpkit",
+      "description": "The jumpkit skill: write, check and list jk profiles.",
+      "source": "./.claude"
+    }
+  ]
+}
