@@ -1,0 +1,14 @@
+min_version = "2026.4.16" # raw_args
+
+[settings]
+# `.python-version` is the one place the interpreter version is written.
+idiomatic_version_file_enable_tools = ["python"]
+# mise sources the venv uv owns (and creates it on first use) instead of making a second one.
+python.uv_venv_auto = "create|source"
+
+[tools]
+uv = "latest"
+prek = "latest" # runs .pre-commit-config.yaml; ruff and pytest are dev deps pinned by uv.lock
+
+# Tasks are files in mise-tasks/ (bash when short, Python when longer), each documented by
+# its #MISE and #USAGE header; `mise run docs` renders them into docs/tasks/.

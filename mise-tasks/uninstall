@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Remove the installed jk (jk's links stay: mise run jk:uninstall removes those)"
+set -euo pipefail
+
+uv tool uninstall jumpkit

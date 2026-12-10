@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Install jk on PATH, linked to this checkout"
+#USAGE long_about """
+#USAGE   Installs jk with `uv tool install --editable`, so edits and a git pull are live, and `jk install` finds this checkout's skill through it ({checkout} in jk's config).
+#USAGE
+#USAGE   Pass `--snapshot` for a copy instead. The repo ships no profiles: `jk install profiles` needs `--from DIR` (or profiles.bundled set in ~/.config/jk/config.yaml).
+#USAGE   """
+#USAGE flag "--snapshot" help="Copy this checkout instead of linking it"
+#USAGE example "mise run install" header="Install linked to this checkout"
+set -euo pipefail
+
+if [[ "${usage_snapshot:-false}" == "true" ]]; then
+  uv tool install --force .
+else
+  uv tool install --force --editable .
+fi

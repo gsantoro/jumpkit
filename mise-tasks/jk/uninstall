@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="jk uninstall: remove only the links and the completion script jk install made"
+#USAGE arg "[what]" help="Only this one; without it, all three" {
+#USAGE   choices "profiles" "skill" "completion"
+#USAGE }
+set -euo pipefail
+
+uv run jk uninstall ${usage_what:+"$usage_what"}

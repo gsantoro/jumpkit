@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Lint and format-check src and tests"
+#USAGE flag "--fix" help="Apply what ruff can fix, and rewrite the formatting, instead of only reporting"
+set -euo pipefail
+
+if [[ "${usage_fix:-false}" == "true" ]]; then
+  uv run ruff check --fix . && uv run ruff format .
+else
+  uv run ruff check . && uv run ruff format --check .
+fi

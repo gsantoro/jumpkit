@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the test suite (a fake home under tmp_path; nothing on the machine is touched)"
+set -euo pipefail
+
+uv run pytest -q

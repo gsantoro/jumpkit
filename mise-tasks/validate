@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+# MISE description="Validate the profiles: jk's schema, shared fields, model route and required keys"
+# USAGE long_about """
+# USAGE   Checks every <harness>/<provider>/<name>/profile.yaml in the folder (default: profiles.bundled in jk's config, `{checkout}/profiles` unless you set it). Each must resolve shared YAML, pass jk's schema and use an approved model. Profiles with the same name share cwd, description and skills across harnesses and providers.
+# USAGE   """
+# USAGE arg "[dir]" help="Folder of <harness>/<provider>/<name> profiles; default: profiles.bundled"
+# USAGE example "mise run validate ~/personal/jumpkit-profiles/profiles" header="Check a folder of profiles"
+import os
+import sys
+from pathlib import Path
+
+from jk import config
+from jk.profile import ProfileError, allowed_model, read_config
+
+folder = Path(os.environ.get("usage_dir") or config.path(config.get("profiles.bundled")))
+profiles = sorted(p.parent for p in folder.glob("*/*/*/profile.yaml"))
+problems = []
+by_name = {}
+for profile in profiles:
+    provider, harness, name = profile.parent.name, profile.parent.parent.name, profile.name
+    try:
+        conf = read_config(profile, harness)
+        allowed_model(harness, provider, conf.get("model"))
+    except (ProfileError, KeyError) as e:
+        problems.append(f"{harness}/{provider}/{name}: {e}")
+        continue
+    if missing := [
+        k for k in ("name", "description", "model") if not str(conf.get(k) or "").strip()
+    ]:
+        problems.append(f"{harness}/{provider}/{name}: missing {', '.join(missing)}")
+    by_name.setdefault(name, {})[(harness, provider)] = conf
+
+routes = {(p.parent.parent.name, p.parent.name) for p in profiles}
+for name, variants in sorted(by_name.items()):
+    if missing := routes - variants.keys():
+        problems.append(f"{name}: no {', '.join('/'.join(v) for v in sorted(missing))} variant")
+        continue
+    first = next(iter(variants.values()))
+    for route, conf in variants.items():
+        if any(conf.get(k) != first.get(k) for k in ("cwd", "description", "skills")):
+            problems.append(f"{name}: {route[0]}/{route[1]} differs in shared fields")
+
+for line in problems:
+    print(f"✗ {line}")
+if not profiles:
+    sys.exit(f"✗ no profiles in {folder}")
+print(f"{len(profiles) - len(problems)}/{len(profiles)} profiles valid")
+sys.exit(1 if problems else 0)

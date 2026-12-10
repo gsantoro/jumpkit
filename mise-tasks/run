@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# jk parses its own flags, so mise forwards them untouched: `mise run run --help` reaches jk.
+#MISE description="Run jk from this checkout; every argument reaches jk"
+#MISE raw_args=true
+#USAGE example "mise run run -p notes-writer --dry-run" header="Print a profile's command"
+set -euo pipefail
+
+uv run jk "$@"

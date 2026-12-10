@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="jk install: link the profiles.bundled folder if there is one, install the jumpkit skill, write shell completion"
+#USAGE arg "[what]" help="Only this one; without it, all three" {
+#USAGE   choices "profiles" "skill" "completion"
+#USAGE }
+set -euo pipefail
+
+uv run jk install ${usage_what:+"$usage_what"}

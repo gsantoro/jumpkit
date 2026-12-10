@@ -1,0 +1,70 @@
+# jk's own settings, with their defaults. Override any key in ~/.config/jk/config.yaml
+# (or the file $JK_CONFIG names); keys left out keep these values.
+# Paths expand ~ and {checkout}: the folder jk is installed from (editable installs only).
+
+default_harness: pi
+default_provider:
+  pi: openai
+  claude: anthropic
+allowed_models:
+  pi:
+    openrouter:
+      - openrouter/deepseek/deepseek-v4.1-flash
+      - openrouter/z-ai/glm-5.3-flash
+      - openrouter/z-ai/glm-5.3
+      - openrouter/deepseek/deepseek-v4-pro
+    openai:
+      - openai/gpt-6.2-sol
+      - openai/gpt-6.2-astra
+      - openai/gpt-6.1-terra
+      - openai/gpt-6-luna
+  claude:
+    anthropic:
+      - claude-sonnet-5-5
+      - claude-haiku-5-5
+      - claude-opus-5-5
+
+profiles:
+  root: ~/.config/jk/profiles       # $JK_PROFILES wins
+  bundled: "{checkout}/profiles"    # <harness>/<provider>/<name> linked by `jk install profiles`
+
+skills:
+  roots: []                         # user skill folders; [] = every agent's own. $JK_SKILL_ROOTS wins
+
+skill:                              # the jumpkit skill, copied by `jk install skill` through `npx skills add`
+  source: ""                        # git URL to install it from; "" = the checkout's origin remote
+  agents: [claude-code, pi]         # `npx skills -a` names of the agents that get a copy
+  dest: ~/.claude/skills/jumpkit    # where `jk doctor` looks for the copy
+
+completion:                         # where `jk install completion` writes each shell's script
+  zsh: ~/.zfunc/_jk
+  bash: ~/.bash_completions/jk.sh
+  fish: ~/.config/fish/completions/jk.fish
+
+cache: ~/.cache/jk                  # session files; $XDG_CACHE_HOME/jk wins
+session_env: JK_SESSION             # set inside a session; `jk switch` reads it
+
+models:                             # `jk new` offers these, with their price; the first is the default
+  pi:                               # "<model> <role>"; no commas in the role (--config splits on them)
+    - openai/gpt-6.1-terra general-purpose and frontend
+    - openai/gpt-6-luna routing and scoped tasks
+    - openai/gpt-6.2-sol code and long-form writing
+    - openrouter/z-ai/glm-5.3-flash explicit OpenRouter route
+    - openrouter/deepseek/deepseek-v4.1-flash explicit OpenRouter route
+  claude:
+    - claude-sonnet-5-5 smart all-rounder for code and multi-step work
+    - claude-haiku-5-5 fast and cheap for narrow repeated tasks
+    - claude-opus-5-5 most capable, for hard reasoning, design and review
+
+prices:                             # `jk ls --verbose` costs: list prices per model, cached in <cache>/prices.json
+  url: https://openrouter.ai/api/v1/models   # public, no key: Claude, OpenAI and OpenRouter models
+  max_age_hours: 24
+
+measure:
+  timeout: 180                      # seconds one probe may take
+
+send:
+  start_timeout: 60                 # seconds `jk send` waits for a new pane's agent, or a reset
+
+claude:
+  denied_mcp: [claude-in-chrome, computer-use]   # denied in every session: --strict-mcp-config keeps Claude Code's built-in servers

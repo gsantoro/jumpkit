@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Run every git hook over the whole repo, the pre-push ones too"
+set -euo pipefail
+
+prek run --all-files --hook-stage pre-push
+prek run --all-files

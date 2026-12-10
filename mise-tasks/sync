@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Create .venv with the runtime and dev dependencies, as uv.lock pins them"
+set -euo pipefail
+
+uv sync
