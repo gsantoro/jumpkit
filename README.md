@@ -18,3 +18,7 @@ jk -H claude -p reviewer                                           # start it
 - [Configuration](docs/configuration.md): `~/.config/jk/config.yaml`, default harness and provider, allowed models
 - [Architecture](docs/architecture.md): the adapters, and how to add a harness
 - [Development](docs/development.md): the mise tasks ([one page each](docs/tasks/README.md)) and the tests
+
+## License
+
+[MIT](LICENSE)
