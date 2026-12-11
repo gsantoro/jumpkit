@@ -13,7 +13,8 @@ jk -H claude -p reviewer                                           # start it
 
 - [Getting started](docs/getting_started.md): install jk, try the sample profile, make your own, install the jumpkit skill
 - [Commands](docs/commands.md): the whole CLI, handing work to another profile with `jk send`, costs in the list
-- [Profiles](docs/profiles.md): where they live, every `profile.yaml` key, skills, Claude Code's MCP servers and connectors, what each agent gets
+- [Profiles](docs/profiles.md): where they live, the shared `profile.yaml` keys, inheritance, skills
+- Per harness: [Claude Code](docs/harnesses/claude.md) (MCP servers, connectors, settings, what a session gets) and [pi](docs/harnesses/pi.md)
 - [Configuration](docs/configuration.md): `~/.config/jk/config.yaml`, default harness and provider, allowed models
 - [Architecture](docs/architecture.md): the adapters, and how to add a harness
 - [Development](docs/development.md): the mise tasks ([one page each](docs/tasks/README.md)) and the tests

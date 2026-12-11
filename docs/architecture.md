@@ -1,6 +1,6 @@
 # Architecture
 
-How jk is built. What a session receives from each agent is in [Profiles](profiles.md#what-each-agent-gets).
+How jk is built. What a session receives from each agent is in [Claude Code](harnesses/claude.md) and [pi](harnesses/pi.md).
 
 Each agent is a package in `src/jk/adapters/<name>/`, holding everything that knows its files, flags and output, one module per topic (Claude Code: `mcp`, `settings`, `skills`, `plugins`, `session`, `measure`; pi: `packages`, `measure`). An adapter declares:
 - the keys its profiles accept (`schema`), which it maps to the agent's own flags;
