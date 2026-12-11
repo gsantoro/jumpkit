@@ -16,6 +16,7 @@ jk measure [PROFILE…] [-H HARNESS | --all-agents] [--provider PROVIDER]   # ru
 jk skills tdd                             # find skills a profile can name: name, origin, path
 
 # sessions
+JK_PROFILES=examples/profiles jk -H claude -p example --dry-run   # try the sample profile from a checkout: nothing installed, nothing started
 jk -p notes-writer                     # pi/openai by default (or your user config)
 jk -H claude --provider anthropic -p notes-writer
 jk -H pi --provider openai -p notes-writer --dry-run  # print the command, start nothing
@@ -66,7 +67,7 @@ Prices come from OpenRouter's public model list (`prices.url`; Claude, OpenAI an
 
 ## Profiles
 
-A launchable profile lives at `~/.config/jk/profiles/<harness>/<provider>/<name>/` (root: `$JK_PROFILES`). Pi profiles default to `openai`; use `--provider openrouter` to select the OpenRouter variant. If your user config still sets `default_provider.pi: openai-codex`, remove that override or change it to `openai`. The folder holds `profile.yaml`, an optional `AGENTS.md` or `AGENTS.md.j2`, and any harness file the YAML points at. This repo ships no profiles: create one with `jk new`, or keep yours in a repo of their own under the same layout (`profiles/<harness>/<provider>/<name>/`) and link them into the root with `jk install profiles --from DIR`. Reusable definitions in that folder's `shared/` are never launchable.
+A launchable profile lives at `~/.config/jk/profiles/<harness>/<provider>/<name>/` (root: `$JK_PROFILES`). Pi profiles default to `openai`; use `--provider openrouter` to select the OpenRouter variant. If your user config still sets `default_provider.pi: openai-codex`, remove that override or change it to `openai`. The folder holds `profile.yaml`, an optional `AGENTS.md` or `AGENTS.md.j2`, and any harness file the YAML points at. This repo installs no profiles. [`examples/profiles/claude/anthropic/example/`](examples/profiles/claude/anthropic/example/) is a small one to read or copy, and `JK_PROFILES=examples/profiles jk -H claude -p example --dry-run` shows what it starts. Create your own with `jk new`, or keep yours in a repo of their own under the same layout (`profiles/<harness>/<provider>/<name>/`) and link them into the root with `jk install profiles --from DIR`. Reusable definitions in that folder's `shared/` are never launchable.
 
 A child YAML can set `extends: ../../../shared/code/profile.yaml` (relative to its own file). Fields inherit from the parent; an explicitly set scalar replaces its parent, lists such as `skills` replace the entire list, and declared `variables` merge by key. Relative paths in inherited `cwd`, `settings`, and `skills` resolve from the file that declared them. A missing parent, cycle, invalid field, or path escaping the profile's source tree stops the launch. A provider-specific prompt replaces an inherited prompt; otherwise the closest ancestor's plain `AGENTS.md` or `AGENTS.md.j2` is used. Templates have only declared `variables`, with no environment, secrets, imports, or attribute access; an undefined variable fails before launch. Plain prompts need no template. Rendered prompts are cached with owner-only permissions, leaving source files unchanged.
 
