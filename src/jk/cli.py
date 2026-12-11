@@ -525,7 +525,7 @@ def _number(name: str, profile: str) -> int:
 
 
 def _new_pane(profile: Profile, name: str) -> str:
-    """Each instance gets a tab of its own in the caller's workspace, so it stays next to the router that started it. A caller outside a workspace puts the first instance at the root of a new workspace labelled with the profile, and later ones in tabs there. Tabs are named after the instance and the folder it works in, which is the profile's cwd or else the caller's: the folder its agent started in, so relative paths in a brief resolve the same."""
+    """Each instance gets a tab of its own in the caller's workspace, so it stays next to the router that started it. A caller outside a workspace puts the first instance at the root of a new workspace labelled with the profile, and later ones in tabs there. Tabs read `<profile>[ N] · <folder>`, the folder it works in being the profile's cwd or else the caller's: the folder its agent started in, so relative paths in a brief resolve the same."""
     sender = os.environ.get("HERDR_PANE_ID")
     caller = ((herdr.agent(sender) if sender else None) or {}).get("cwd")
     cwd = str(profile.cwd or caller or Path.cwd())
