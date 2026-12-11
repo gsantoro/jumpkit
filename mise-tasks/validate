@@ -4,7 +4,7 @@
 # USAGE   Checks every <harness>/<provider>/<name>/profile.yaml in the folder (default: profiles.bundled in jk's config, `{checkout}/profiles` unless you set it). Each must resolve shared YAML, pass jk's schema and use an approved model. Profiles with the same name share cwd, description and skills across harnesses and providers.
 # USAGE   """
 # USAGE arg "[dir]" help="Folder of <harness>/<provider>/<name> profiles; default: profiles.bundled"
-# USAGE example "mise run validate ~/personal/jumpkit-profiles/profiles" header="Check a folder of profiles"
+# USAGE example "mise run validate ~/my-profiles" header="Check a folder of profiles"
 import os
 import sys
 from pathlib import Path

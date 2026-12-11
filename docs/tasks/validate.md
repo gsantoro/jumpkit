@@ -21,7 +21,7 @@ mise run validate [dir]
 Check a folder of profiles:
 
 ```sh
-mise run validate ~/personal/jumpkit-profiles/profiles
+mise run validate ~/my-profiles
 ```
 
 Source: [`mise-tasks/validate`](../../mise-tasks/validate)
