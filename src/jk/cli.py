@@ -529,7 +529,7 @@ def _new_pane(profile: Profile, name: str) -> str:
     sender = os.environ.get("HERDR_PANE_ID")
     caller = ((herdr.agent(sender) if sender else None) or {}).get("cwd")
     cwd = str(profile.cwd or caller or Path.cwd())
-    label = f"{name} · {Path(cwd).name}"
+    label = herdr.tab_label(profile.name, _number(name, _identity(profile)), Path(cwd).name)
     here = os.environ.get("HERDR_WORKSPACE_ID")
     label_name = _identity(profile)
     if here:
@@ -634,6 +634,10 @@ def send(
             "--wait", help="Sync: wait for the reply and print its last lines, instead of jk reply."
         ),
     ] = False,
+    title: Annotated[
+        str | None,
+        typer.Option("--title", help="Name the caller's workspace after the work: a few words."),
+    ] = None,
 ) -> None:
     """From inside Herdr: hand a task to an idle instance of PROFILE, or start one in a new tab of the caller's workspace. Returns at once: the agent reports back with jk reply."""
     _need_herdr("send")
@@ -645,6 +649,8 @@ def send(
             f"at most {NAME_MAX}"
         )
     text = _text(brief, "brief")
+    if title and os.environ.get("HERDR_WORKSPACE_ID"):
+        herdr.rename_workspace(os.environ["HERDR_WORKSPACE_ID"], title)
     name = _instance(prof, fresh)
     sender = os.environ.get("HERDR_PANE_ID")
     if sender and not wait:  # with --wait the sender reads the reply itself

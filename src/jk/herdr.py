@@ -45,3 +45,23 @@ def agent(target: str) -> dict | None:
         if e.code == "agent_not_found":
             return None
         raise
+
+
+# -- names: the only place that decides what herdr shows. Another orchestrator replaces these.
+TITLE_MAX = 40
+
+
+def workspace_title(text: str) -> str:
+    """A workspace name from the router's words: one line, trimmed to TITLE_MAX."""
+    title = " ".join(text.split())
+    return title if len(title) <= TITLE_MAX else title[: TITLE_MAX - 1].rstrip() + "…"
+
+
+def tab_label(profile: str, number: int, folder: str) -> str:
+    """What a tab says: the profile, its number from the second instance on, and the folder.
+    Herdr's own tab id is the identity, so no provider and no counter on the first one."""
+    return f"{profile}{f' {number}' if number > 1 else ''} · {folder}"
+
+
+def rename_workspace(workspace: str, text: str) -> None:
+    call("workspace", "rename", workspace, workspace_title(text))
