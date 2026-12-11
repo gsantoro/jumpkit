@@ -398,6 +398,7 @@ class Entry:
     path: Path
     provider: str = ""
     skills: int = 0
+    skill_names: tuple[str, ...] = ()  # for jk ls -vvv
     description: str | None = None
     context: dict | None = None  # {tokens}, from jk measure
     cost: dict | None = None  # COST_KEYS, from jk measure
@@ -449,6 +450,7 @@ def list_profiles() -> list[Entry]:
                     row.error = str(e)
                 else:
                     row.skills = len(conf["skills"])
+                    row.skill_names = tuple(str(x) for x in conf["skills"])
                     row.description = conf.get("description")
                     row.context = conf.get("context")
                     row.cost = conf.get("cost")
