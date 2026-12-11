@@ -18,7 +18,7 @@ effort: medium                         # --effort
 tools: [Bash, Edit, Read, Skill, Write]   # --tools: 37k -> 6.5k tokens of context here
 mcp: [context7]                        # MCP servers from Claude Code's own config
 connectors: [Gmail]                    # claude.ai connectors
-agents: [adarga-dev:pr-reviewer]       # plugin subagents, as plugin:agent; no other plugin agent loads
+agents: [review-tools:pr-reviewer]       # plugin subagents, as plugin:agent; no other plugin agent loads
 settings: claude.json                  # plain Claude Code settings in this folder (optional)
 context:                               # written by jk measure; jk shows only the number
   tokens: 6500                         # measured 2026-11-28 14:31 UTC
@@ -41,7 +41,7 @@ The same skill entries work for both agents. jk looks for skills in this order:
 4. pi packages in `~/.pi/agent/settings.json` (git and local sources).
 
 - **A name** (`example-plugin`) takes the first match.
-- **`origin:name`** (`gsantoro:example-plugin`, `skills:tdd`) picks a Claude Code plugin by name, or a pi package by the last part of its source.
+- **`origin:name`** (`my-plugins:example-plugin`, `skills:tdd`) picks a Claude Code plugin by name, or a pi package by the last part of its source.
 - **A path** (containing `/` or starting with `~`) points at a skill folder. Relative paths start at the YAML file that declared them.
 - A skill that cannot be found stops the launch. `jk skills` shows what jk can find.
 

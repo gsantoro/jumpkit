@@ -97,12 +97,12 @@ def test_skills_linked_under_their_own_names(root):
 
 
 def test_plugin_skills_keep_their_prefix(root):
-    plugin = install_plugin(root, "adarga-dev@m", "pr-review")
+    plugin = install_plugin(root, "review-tools@m", "pr-review")
     native = make_skill(root / "home/.claude/skills/pr-review")  # bare name: no clash
     cmd = run(root, skills=(plugin / "skills/pr-review",))
-    p = folder(root) / "plugins/adarga-dev"
+    p = folder(root) / "plugins/review-tools"
     assert cmd[cmd.index("--plugin-dir") + 1] == str(p)
-    assert json.loads((p / ".claude-plugin/plugin.json").read_text()) == {"name": "adarga-dev"}
+    assert json.loads((p / ".claude-plugin/plugin.json").read_text()) == {"name": "review-tools"}
     assert (p / "skills/pr-review").readlink() == plugin / "skills/pr-review"
     assert not (p / "agents").exists()  # no agents unless the profile lists them
     assert not any((folder(root) / ".claude/skills").iterdir())
@@ -110,17 +110,17 @@ def test_plugin_skills_keep_their_prefix(root):
 
 
 def test_only_listed_plugin_agents(root):
-    plugin = install_plugin(root, "adarga-dev@m")
+    plugin = install_plugin(root, "review-tools@m")
     (plugin / "agents").mkdir()
     for a in ("pr-reviewer", "code-reviewer"):
         (plugin / f"agents/{a}.md").write_text("x")
-    cmd = run(root, agents=["adarga-dev:pr-reviewer"])
-    p = folder(root) / "plugins/adarga-dev"
+    cmd = run(root, agents=["review-tools:pr-reviewer"])
+    p = folder(root) / "plugins/review-tools"
     assert cmd[cmd.index("--plugin-dir") + 1] == str(p)
     assert [f.name for f in (p / "agents").iterdir()] == ["pr-reviewer.md"]
     assert not (p / "agents/pr-reviewer.md").is_symlink()
-    with pytest.raises(JkError, match="not found: adarga-dev:ghost, nope"):
-        run(root, agents=["adarga-dev:ghost", "nope"])
+    with pytest.raises(JkError, match="not found: review-tools:ghost, nope"):
+        run(root, agents=["review-tools:ghost", "nope"])
 
 
 def test_settings_turn_off_everything_native(root):
