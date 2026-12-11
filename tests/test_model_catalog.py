@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -98,3 +99,11 @@ def test_other_entry_points_reject_unavailable_models(root, jk, monkeypatch, arg
     code, out, err = jk(*args)
     assert code == 1 and "unavailable" in out + err
     assert not (root / "profiles/pi/openai/fresh").exists()
+
+
+def test_the_example_profile_is_valid(root):
+    (root / "config.yaml").unlink()  # the shipped defaults: the example must pass them as they are
+    example = Path(__file__).resolve().parents[1] / "examples/profiles/claude/anthropic/example"
+    conf = profile.read_config(example, "claude")
+    assert conf["name"] == "example" and (example / "AGENTS.md").is_file()
+    profile.allowed_model("claude", "anthropic", conf["model"])
