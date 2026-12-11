@@ -22,6 +22,7 @@ jk switch -H claude --provider anthropic -p plan-writer
 jk send -p script-writer "summarise <url>"   # inside Herdr: hand a task to an idle instance, or start one; returns at once
 jk send -p wiki-writer --fresh -      # a new session first; the brief from stdin
 jk send -p reader --wait "triage <id>"   # sync: wait for the reply and print it
+jk send -p reader --title "Q3 pricing review" "<brief>"   # also name this workspace after the work
 jk reply --to w1:p5 "wrote <note>"         # from a worker: report back to the pane that sent the brief
 jk close -p script-writer                   # quit its finished instances in this workspace, close their panes (and an emptied workspace)
 
@@ -45,7 +46,8 @@ With a `cwd`, jk starts the agent there with `$PWD` set to it, as `cd` would. `j
 `jk send -p PROFILE BRIEF` and `jk reply` run inside Herdr (`HERDR_ENV=1`). jk does all the Herdr work itself, through the `herdr` CLI and as its skill says, so no agent needs the Herdr skill to route.
 
 - **Instances.** A profile's instances are the Herdr agents named `<provider>-<profile>` or `<provider>-<profile>-<n>` (long names are shortened with a stable hash) that run its harness. `jk send` prompts the first idle one in the caller's Herdr workspace, never one in another workspace. When none is idle, it starts the next one, with no limit on how many.
-- **Layout.** Each instance gets a tab of its own in the caller's workspace (`HERDR_WORKSPACE_ID`), so it stays next to the router that started it. A caller without one puts the profile's first instance in a new workspace labelled with the profile, without moving focus, and later instances in tabs there. An instance starts in its profile's `cwd`, or else in the folder the caller's agent started in, so relative paths in a brief resolve the same. Tabs are named after the instance and its folder. Each pane runs `jk -H HARNESS --provider PROVIDER -p PROFILE`, and its agent is named after the instance.
+- **Layout.** Each instance gets a tab of its own in the caller's workspace (`HERDR_WORKSPACE_ID`), so it stays next to the router that started it. A caller without one puts the profile's first instance in a new workspace labelled with the profile, without moving focus, and later instances in tabs there. An instance starts in its profile's `cwd`, or else in the folder the caller's agent started in, so relative paths in a brief resolve the same. A tab reads `<profile>[ N] · <folder>`: the profile, its number from the second instance on, and the folder it works in (no provider, because Herdr's own tab id is the identity). Each pane runs `jk -H HARNESS --provider PROVIDER -p PROFILE`, and its agent is named after the instance.
+- **`--title`** names the caller's workspace after the work: a few words, on one line, cut at 40 characters. A router passes it with 3-5 words on its first send only.
 - **Never prompted:** a working, blocked or unknown instance, or an agent of the other kind with the same name.
 - **`--fresh`** first starts a new session in a reused instance (pi `/new`, Claude Code `/clear`).
 - **Replies.** `jk send` returns once the brief is delivered. The brief file (`~/.cache/jk/briefs/<instance>-<time>.md`) ends with a line telling the worker to report back with `jk reply --to <sender pane> "<report>"`. That writes the report to a file and prompts the sender with `Reply from <instance>: read <file>`. A reply Herdr refuses, because the sender is gone or waiting for an answer, stays in its file, and `jk reply` says where.
