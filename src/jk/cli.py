@@ -783,11 +783,15 @@ def ls(
     ] = None,
     provider: ProviderOpt = None,
     verbose: Annotated[
-        bool,
+        int,
         typer.Option(
-            "--verbose", help="Show harness, provider, skills, context, costs and description."
+            "--verbose",
+            "-v",
+            count=True,
+            help="Show harness, provider, skills, context, costs and description; "
+            "-vvv also lists each profile's skill names.",
         ),
-    ] = False,
+    ] = 0,
 ) -> None:
     """List profile names and models (also bare `jk`). Use --verbose for details."""
     if agent:
@@ -828,6 +832,7 @@ def ls(
                         per_m,
                         turns,
                         desc,
+                        *([",".join(e.skill_names)] if verbose >= 3 else []),
                     ]
                 )
             )
@@ -853,6 +858,7 @@ def ls(
         "MODEL",
         *right[1:],
         "DESCRIPTION",
+        *(["SKILL NAMES"] if verbose >= 3 else []),
     ):
         table.add_column(
             col,
@@ -874,6 +880,7 @@ def ls(
             per_m or dash,
             turns or dash,
             desc,
+            *([", ".join(e.skill_names) or dash] if verbose >= 3 else []),
         )
     Console(width=max(120, shutil.get_terminal_size().columns)).print(table)
 
