@@ -197,9 +197,7 @@ def test_first_send_opens_the_profile_workspace(fake, root, jk):
     assert create == (
         "workspace", "create", "--cwd", str(root / "notes"), "--label", "openrouter-script-writer", "--no-focus"
     )  # fmt: skip
-    assert fake.did("tab", "rename") == [
-        ("tab", "rename", "w1:t1", "openrouter-script-writer · notes")
-    ]
+    assert fake.did("tab", "rename") == [("tab", "rename", "w1:t1", "script-writer · notes")]
     [run] = fake.did("pane", "run")
     assert run == (
         "pane", "run", "w1:p1", "env -u JK_SESSION -u JK_CONFIG_OVERRIDES jk -H pi --provider openrouter -p script-writer"
@@ -223,7 +221,7 @@ def test_an_instance_opens_a_tab_in_the_callers_workspace(fake, root, jk, monkey
     [tab] = fake.did("tab", "create")
     assert tab == (
         "tab", "create", "--workspace", "w0", "--cwd", str(root / "notes"),
-        "--label", "openrouter-script-writer · notes",
+        "--label", "script-writer · notes",
     )  # fmt: skip
     assert fake.find("openrouter-script-writer")["pane_id"].startswith("w0:")
 
@@ -247,7 +245,7 @@ def test_a_busy_instance_gets_a_tab_of_its_own(fake, jk):
     code, _, _ = jk("send", "-p", "script-writer", "x")
     [tab] = fake.did("tab", "create")
     assert code == 0 and tab[:3] == ("tab", "create", "--workspace")
-    assert tab[tab.index("--label") + 1].startswith("openrouter-script-writer-2 · ")
+    assert tab[tab.index("--label") + 1].startswith("script-writer 2 · ")
     assert not fake.did("workspace", "create") and not fake.did("pane", "split")
     assert busy["prompts"] == [] and len(fake.find("openrouter-script-writer-2")["prompts"]) == 1
 
@@ -495,3 +493,18 @@ def test_close_outside_herdr(fake, jk, monkeypatch):
     monkeypatch.delenv("HERDR_ENV")
     code, _, err = jk("close")
     assert code == 1 and "Herdr" in err and fake.calls == []
+
+
+def test_title_renames_the_callers_workspace(fake, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    code, _, _ = jk("send", "-p", "script-writer", "--title", "  Q3   pricing\nreview ", "x")
+    assert code == 0 and fake.did("workspace", "rename") == [
+        ("workspace", "rename", "w0", "Q3 pricing review")
+    ]
+
+
+def test_a_second_instance_tab_carries_its_number():
+    from jk import herdr
+
+    assert herdr.tab_label("reviewer", 1, "notes") == "reviewer · notes"
+    assert herdr.tab_label("reviewer", 2, "notes") == "reviewer 2 · notes"
