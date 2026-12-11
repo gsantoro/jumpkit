@@ -36,7 +36,7 @@ Profiles are created in `~/.config/jk/profiles/`. To keep them in a repo of your
 The `jumpkit` skill (`.claude/skills/jumpkit/SKILL.md`) teaches an agent to write and check profiles. Install it one of two ways, not both, or pi sees it twice:
 
 - `jk install skill` runs `npx skills add <git url> --copy` ([skills CLI](https://github.com/vercel-labs/skills)), which clones the repo and copies the skill into `~/.claude/skills` for Claude Code and `~/.agents/skills` for pi. The git URL is `skill.source`, or this checkout's `origin` when that is empty, so the copy is what is pushed, not your working tree. `jk uninstall skill` runs `npx skills remove`, and also removes the symlink older versions of jk made;
-- `pi install ~/workspace/jumpkit` (or `pi install git:<host>/<you>/jumpkit` once it has a remote) installs this repo as a pi package. Its `package.json` names the skill under `pi.skills`.
+- `pi install /path/to/jumpkit` (or `pi install git:<host>/<you>/jumpkit` once it has a remote) installs this repo as a pi package. Its `package.json` names the skill under `pi.skills`.
 
 Add it to a profile with `skills: [jumpkit]`.
 
