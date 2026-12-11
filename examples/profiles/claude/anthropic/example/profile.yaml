@@ -1,5 +1,5 @@
 # A sample profile to copy from. Try it without installing anything:
-#   JK_PROFILES=examples/profiles jk -p example --dry-run
+#   JK_PROFILES=examples/profiles jk -H claude -p example --dry-run
 name: example                          # the folder's name; jk refuses a mismatch
 description: Sample profile that answers questions about the folder it starts in
 model: claude-haiku-5-5                # must belong to allowed_models.claude.anthropic
