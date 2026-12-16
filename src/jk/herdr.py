@@ -57,10 +57,10 @@ def workspace_title(text: str) -> str:
     return title if len(title) <= TITLE_MAX else title[: TITLE_MAX - 1].rstrip() + "…"
 
 
-def tab_label(profile: str, number: int, folder: str) -> str:
-    """What a tab says: the profile, its number from the second instance on, and the folder.
-    Herdr's own tab id is the identity, so no provider and no counter on the first one."""
-    return f"{profile}{f' {number}' if number > 1 else ''} · {folder}"
+def tab_label(focus: str, number: int) -> str:
+    """What a tab says: the focus of the work (the title, else the brief's first line), and the instance number from the second one on."""
+    text = workspace_title(focus.strip().splitlines()[0] if focus.strip() else "work")
+    return f"{text} {number}" if number > 1 else text
 
 
 def rename_workspace(workspace: str, text: str) -> None:
