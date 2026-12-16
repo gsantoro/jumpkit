@@ -174,7 +174,7 @@ def test_send_inherits_sender_provider_without_fallback(fake, jk, monkeypatch):
     code, _, err = jk("send", "-p", "script-writer", "x")
     assert code == 1 and "no pi/openai profile 'script-writer'" in err and not fake.calls
     code, _, _ = jk("send", "--provider", "openrouter", "-p", "script-writer", "x")
-    assert code == 0 and fake.find("openrouter-script-writer") is not None
+    assert code == 0 and fake.find("script-writer") is not None
 
 
 def test_send_uses_target_model_on_same_provider(fake, root, jk, monkeypatch):
@@ -187,7 +187,7 @@ def test_send_uses_target_model_on_same_provider(fake, root, jk, monkeypatch):
     assert code == 0
     [run] = fake.did("pane", "run")
     assert "--provider openai -p script-writer" in run[-1]
-    assert fake.find("openai-script-writer") is not None
+    assert fake.find("script-writer") is not None
 
 
 def test_first_send_opens_the_profile_workspace(fake, root, jk):
@@ -195,19 +195,17 @@ def test_first_send_opens_the_profile_workspace(fake, root, jk):
     assert code == 0
     [create] = fake.did("workspace", "create")
     assert create == (
-        "workspace", "create", "--cwd", str(root / "notes"), "--label", "openrouter-script-writer", "--no-focus"
+        "workspace", "create", "--cwd", str(root / "notes"), "--label", "script-writer", "--no-focus"
     )  # fmt: skip
-    assert fake.did("tab", "rename") == [("tab", "rename", "w1:t1", "script-writer · notes")]
+    assert fake.did("tab", "rename") == [("tab", "rename", "w1:t1", "summarise <url>")]
     [run] = fake.did("pane", "run")
     assert run == (
         "pane", "run", "w1:p1", "env -u JK_SESSION -u JK_CONFIG_OVERRIDES jk -H pi --provider openrouter -p script-writer"
     )  # fmt: skip
-    worker = fake.find("openrouter-script-writer")
+    worker = fake.find("script-writer")
     assert worker["pane_id"] == "w1:p1"
     path = brief_path(err)
-    assert path.parent == root / "cache/jk/briefs" and path.name.startswith(
-        "openrouter-script-writer-"
-    )
+    assert path.parent == root / "cache/jk/briefs" and path.name.startswith("script-writer-")
     assert worker["prompts"] == [f"Read {path} and do the task in it."]
     text = path.read_text()
     assert text.startswith("summarise <url>\n")
@@ -221,9 +219,16 @@ def test_an_instance_opens_a_tab_in_the_callers_workspace(fake, root, jk, monkey
     [tab] = fake.did("tab", "create")
     assert tab == (
         "tab", "create", "--workspace", "w0", "--cwd", str(root / "notes"),
-        "--label", "script-writer · notes",
+        "--label", "x",
     )  # fmt: skip
-    assert fake.find("openrouter-script-writer")["pane_id"].startswith("w0:")
+    assert fake.find("script-writer")["pane_id"].startswith("w0:")
+
+
+def test_the_tab_takes_the_title_when_given(fake, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    code, _, _ = jk("send", "-p", "script-writer", "--title", "Q3 pricing review", "x")
+    [tab] = fake.did("tab", "create")
+    assert code == 0 and tab[tab.index("--label") + 1] == "Q3 pricing review"
 
 
 def test_an_instance_starts_in_the_callers_folder(fake, jk, tmp_path):
@@ -240,41 +245,38 @@ def test_brief_from_stdin(fake, jk, monkeypatch):
 
 
 def test_a_busy_instance_gets_a_tab_of_its_own(fake, jk):
-    pane = fake.workspace("openrouter-script-writer")
-    busy = fake.add("openrouter-script-writer", status="working", pane=pane)
+    pane = fake.workspace("script-writer")
+    busy = fake.add("script-writer", status="working", pane=pane)
     code, _, _ = jk("send", "-p", "script-writer", "x")
     [tab] = fake.did("tab", "create")
     assert code == 0 and tab[:3] == ("tab", "create", "--workspace")
-    assert tab[tab.index("--label") + 1].startswith("script-writer 2 · ")
+    assert tab[tab.index("--label") + 1] == "x 2"
     assert not fake.did("workspace", "create") and not fake.did("pane", "split")
-    assert busy["prompts"] == [] and len(fake.find("openrouter-script-writer-2")["prompts"]) == 1
+    assert busy["prompts"] == [] and len(fake.find("script-writer-2")["prompts"]) == 1
 
 
 def test_a_blocked_instance_is_named_and_skipped(fake, jk):
-    blocked = fake.add("openrouter-script-writer", status="blocked")
+    blocked = fake.add("script-writer", status="blocked")
     code, _, err = jk("send", "-p", "script-writer", "x")
-    assert code == 0 and "openrouter-script-writer is waiting for an answer" in err
-    assert blocked["prompts"] == [] and fake.find("openrouter-script-writer-2")["prompts"]
+    assert code == 0 and "script-writer is waiting for an answer" in err
+    assert blocked["prompts"] == [] and fake.find("script-writer-2")["prompts"]
 
 
 def test_the_other_agents_twin_keeps_its_name(fake, jk):
-    twin = fake.add("anthropic-reviewer", "claude")
+    twin = fake.add("reviewer", "claude")
     code, _, _ = jk("send", "-H", "pi", "-p", "reviewer", "x")
     assert code == 0 and twin["prompts"] == []
-    assert (
-        fake.find("openrouter-reviewer")["agent"] == "pi"
-        and fake.find("openrouter-reviewer")["prompts"]
-    )
+    assert fake.find("reviewer-2")["agent"] == "pi" and fake.find("reviewer-2")["prompts"]
 
 
 def test_instances_are_not_capped(fake, jk):
     for name in (
-        "openrouter-script-writer",
-        *(f"openrouter-script-writer-{i}" for i in range(2, 120)),
+        "script-writer",
+        *(f"script-writer-{i}" for i in range(2, 120)),
     ):
         fake.add(name, status="working")
     code, _, _ = jk("send", "-p", "script-writer", "x")
-    assert code == 0 and fake.find("openrouter-script-writer-120")["prompts"]
+    assert code == 0 and fake.find("script-writer-120")["prompts"]
 
 
 def test_the_agent_never_becomes_ready(fake, jk):
@@ -287,7 +289,7 @@ def test_the_agent_never_becomes_ready(fake, jk):
 def test_the_started_agent_asks_a_question_first(fake, jk):
     fake.start_status = "blocked"
     code, _, err = jk("send", "-p", "script-writer", "x")
-    worker = fake.find("openrouter-script-writer")
+    worker = fake.find("script-writer")
     assert code == 1 and "waiting for an answer in its tab" in err
     assert worker is not None and worker["prompts"] == []
 
@@ -296,7 +298,7 @@ def test_the_started_agent_asks_a_question_first(fake, jk):
 
 
 def test_an_idle_instance_is_reused(fake, jk):
-    worker = fake.add("openrouter-script-writer")
+    worker = fake.add("script-writer")
     code, _, _ = jk("send", "-p", "script-writer", "x")
     assert code == 0 and len(worker["prompts"]) == 1
     assert not fake.did("workspace", "create") and not fake.did("pane", "split")
@@ -304,46 +306,43 @@ def test_an_idle_instance_is_reused(fake, jk):
 
 def test_an_idle_instance_in_another_workspace_is_not_used(fake, jk, monkeypatch):
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w29")
-    elsewhere = fake.add("openrouter-script-writer", pane="w2A:p1")
+    elsewhere = fake.add("script-writer", pane="w2A:p1")
     code, _, _ = jk("send", "-p", "script-writer", "x")
     [tab] = fake.did("tab", "create")
     assert code == 0 and tab[3] == "w29" and elsewhere["prompts"] == []
-    assert fake.find("openrouter-script-writer-2")["prompts"]
+    assert fake.find("script-writer-2")["prompts"]
 
 
 def test_the_lowest_idle_instance_wins(fake, jk):
-    fake.add("openrouter-script-writer-3")
-    fake.add("openrouter-script-writer", status="working")
-    second = fake.add("openrouter-script-writer-2")
+    fake.add("script-writer-3")
+    fake.add("script-writer", status="working")
+    second = fake.add("script-writer-2")
     jk("send", "-p", "script-writer", "x")
-    assert len(second["prompts"]) == 1 and fake.find("openrouter-script-writer-3")["prompts"] == []
+    assert len(second["prompts"]) == 1 and fake.find("script-writer-3")["prompts"] == []
 
 
 @pytest.mark.parametrize(("kind", "reset"), [("pi", "/new"), ("claude", "/clear")])
 def test_fresh_resets_and_keeps_the_name(fake, jk, kind, reset):
-    worker = fake.add(("openrouter" if kind == "pi" else "anthropic") + "-reviewer", kind)
+    worker = fake.add("reviewer", kind)
     code, _, _ = jk("send", "-H", kind, "-p", "reviewer", "--fresh", "x")
     assert code == 0 and worker["prompts"][0] == reset and worker["prompts"][1].startswith("Read ")
-    assert (
-        worker["name"] == ("openrouter" if kind == "pi" else "anthropic") + "-reviewer"
-        and worker["agent_session"]["value"] == "s1+"
-    )
+    assert worker["name"] == "reviewer" and worker["agent_session"]["value"] == "s1+"
 
 
 def test_fresh_never_resets_a_session_it_started(fake, jk):
     code, _, _ = jk("send", "-p", "script-writer", "--fresh", "x")
-    prompts = fake.find("openrouter-script-writer")["prompts"]
+    prompts = fake.find("script-writer")["prompts"]
     assert code == 0 and len(prompts) == 1 and prompts[0].startswith("Read ")
 
 
 def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
-    fake.add("openrouter-script-writer-2")
+    fake.add("script-writer-2")
     code, out, err = jk("send", "-p", "script-writer", "--wait", "x")
     [prompt] = fake.did("agent", "prompt")
-    assert code == 0 and prompt[2] == "openrouter-script-writer-2" and prompt[-1] == "--wait"
+    assert code == 0 and prompt[2] == "script-writer-2" and prompt[-1] == "--wait"
     assert out == "the reply\n" and brief_path(err).read_text() == "x"
     assert fake.calls[-1] == (
-        "agent", "read", "openrouter-script-writer-2", "--source", "recent", "--lines", "40"
+        "agent", "read", "script-writer-2", "--source", "recent", "--lines", "40"
     )  # fmt: skip
 
 
@@ -354,7 +353,7 @@ def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
 def worker(fake, monkeypatch):
     """The replying side: script-writer in w0:p20, the sender in SENDER."""
     sender = fake.add("router", pane=SENDER)
-    fake.add("openrouter-script-writer", pane="w0:p20")
+    fake.add("script-writer", pane="w0:p20")
     monkeypatch.setenv("HERDR_PANE_ID", "w0:p20")
     return sender
 
@@ -363,8 +362,8 @@ def test_reply_reaches_the_sender(worker, jk):
     code, _, err = jk("reply", "--to", SENDER, "wrote 40-knowledge/videos/x.md")
     path = brief_path(err)
     assert code == 0 and path.read_text() == "wrote 40-knowledge/videos/x.md"
-    assert path.name.startswith("reply-openrouter-script-writer-")
-    assert worker["prompts"] == [f"Reply from openrouter-script-writer: read {path}"]
+    assert path.name.startswith("reply-script-writer-")
+    assert worker["prompts"] == [f"Reply from script-writer: read {path}"]
 
 
 def test_reply_to_a_working_sender(worker, jk):
@@ -404,10 +403,10 @@ def test_reply_outside_herdr_or_empty(worker, fake, jk, monkeypatch):
 
 def two_instances(fake, second="done"):
     """The workspace script-writer: script-writer in p1 (left), script-writer-2 in p2 (right)."""
-    p1 = fake.workspace("openrouter-script-writer")
+    p1 = fake.workspace("script-writer")
     fake.call("pane", "split", p1, "--direction", "right", "--cwd", "/x", "--no-focus")
-    first = fake.add("openrouter-script-writer", status="working", pane=p1)
-    fake.add("openrouter-script-writer-2", status=second, pane="w1:p2")
+    first = fake.add("script-writer", status="working", pane=p1)
+    fake.add("script-writer-2", status=second, pane="w1:p2")
     fake.calls.clear()
     return first
 
@@ -422,10 +421,10 @@ def _here(request, fake, monkeypatch):
 def test_close_ends_finished_instances_only(fake, jk):
     first = two_instances(fake)
     code, _, err = jk("close", "-p", "script-writer")
-    assert code == 0 and "closed openrouter-script-writer-2 (pane w1:p2)" in err
+    assert code == 0 and "closed script-writer-2 (pane w1:p2)" in err
     assert fake.did("agent", "prompt") == [("agent", "prompt", "w1:p2", "/quit")]
     assert fake.did("pane", "close") == [("pane", "close", "w1:p2")]
-    assert fake.find("openrouter-script-writer") is first and first["prompts"] == []
+    assert fake.find("script-writer") is first and first["prompts"] == []
     assert not fake.did("workspace", "close")
 
 
@@ -433,7 +432,7 @@ def test_close_closes_an_emptied_workspace(fake, jk):
     first = two_instances(fake)
     first["agent_status"] = "done"
     code, _, err = jk("close", "-p", "script-writer")
-    assert code == 0 and "closed workspace openrouter-script-writer (2 finished)" in err
+    assert code == 0 and "closed workspace script-writer (2 finished)" in err
     assert fake.did("workspace", "close") == [("workspace", "close", "w1")]
     assert not fake.did("pane", "close") and fake.workspaces == []
 
@@ -441,55 +440,53 @@ def test_close_closes_an_emptied_workspace(fake, jk):
 def test_close_everything_but_the_caller_and_strangers(fake, jk):
     fake.add("router", status="idle", pane=SENDER)  # the caller
     fake.add("random", status="idle")  # not an instance of any profile
-    claude = fake.add("anthropic-reviewer", "claude", status="done")
+    claude = fake.add("reviewer", "claude", status="done")
     code, _, _ = jk("close", "--workspace", "w0")
     assert code == 0 and fake.did("agent", "prompt") == [
         ("agent", "prompt", claude["pane_id"], "/exit")
     ]
-    assert fake.find("router") and fake.find("random") and fake.find("anthropic-reviewer") is None
+    assert fake.find("router") and fake.find("random") and fake.find("reviewer") is None
 
 
 def test_close_never_leaves_the_current_workspace(fake, jk):
-    fake.add("openrouter-script-writer", status="idle", pane="w1:p5")
-    other = fake.add("openrouter-script-writer-2", status="idle", pane="w2:p5")
+    fake.add("script-writer", status="idle", pane="w1:p5")
+    other = fake.add("script-writer-2", status="idle", pane="w2:p5")
     code, _, _ = jk("close", "-p", "script-writer")
     assert (
-        code == 0
-        and fake.find("openrouter-script-writer") is None
-        and fake.find("openrouter-script-writer-2") is other
+        code == 0 and fake.find("script-writer") is None and fake.find("script-writer-2") is other
     )
     assert other["prompts"] == []
 
 
 def test_close_all_workspaces_is_explicit(fake, jk):
-    fake.add("openrouter-script-writer", status="idle", pane="w1:p5")
-    fake.add("openrouter-script-writer-2", status="idle", pane="w2:p5")
+    fake.add("script-writer", status="idle", pane="w1:p5")
+    fake.add("script-writer-2", status="idle", pane="w2:p5")
     code, _, _ = jk("close", "-p", "script-writer", "--all-workspaces")
     assert code == 0 and len(fake.did("pane", "close")) == 2
 
 
 def test_close_without_a_workspace_refuses(fake, jk, monkeypatch):
     monkeypatch.delenv("HERDR_WORKSPACE_ID")
-    fake.add("openrouter-script-writer", status="idle")
+    fake.add("script-writer", status="idle")
     code, _, err = jk("close", "-p", "script-writer")
     assert code == 1 and "--all-workspaces" in err and not fake.did("agent", "prompt")
 
 
 def test_close_with_nothing_finished(fake, jk):
-    fake.add("openrouter-script-writer", status="working")
+    fake.add("script-writer", status="working")
     code, _, err = jk("close", "-p", "script-writer")
     assert code == 0 and "no finished instances" in err and not fake.did("pane", "close")
 
 
 def test_an_agent_that_will_not_quit_is_closed_with_its_pane(fake, jk):
     fake.stubborn = True
-    fake.add("openrouter-script-writer", status="idle", pane="w1:p30")
+    fake.add("script-writer", status="idle", pane="w1:p30")
     code, _, _ = jk("--config", "send.start_timeout=0", "close", "-p", "script-writer")
     assert code == 0 and fake.did("pane", "close") == [("pane", "close", "w1:p30")]
 
 
 def test_close_outside_herdr(fake, jk, monkeypatch):
-    fake.add("openrouter-script-writer", status="idle")
+    fake.add("script-writer", status="idle")
     monkeypatch.delenv("HERDR_ENV")
     code, _, err = jk("close")
     assert code == 1 and "Herdr" in err and fake.calls == []
@@ -503,8 +500,16 @@ def test_title_renames_the_callers_workspace(fake, jk, monkeypatch):
     ]
 
 
+def test_a_second_title_does_not_rename_the_workspace(fake, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    jk("send", "-p", "script-writer", "--title", "First focus", "x")
+    jk("send", "-p", "script-writer", "--fresh", "--title", "Second focus", "y")
+    assert [c[3] for c in fake.did("workspace", "rename")] == ["First focus"]
+
+
 def test_a_second_instance_tab_carries_its_number():
     from jk import herdr
 
-    assert herdr.tab_label("reviewer", 1, "notes") == "reviewer · notes"
-    assert herdr.tab_label("reviewer", 2, "notes") == "reviewer 2 · notes"
+    assert herdr.tab_label("Q3 pricing review", 1) == "Q3 pricing review"
+    assert herdr.tab_label("Q3 pricing review", 2) == "Q3 pricing review 2"
+    assert herdr.tab_label("Fix the bug\nmore detail", 1) == "Fix the bug"
