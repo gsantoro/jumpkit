@@ -19,6 +19,10 @@ The shared fields are `name`, `description`, `cwd`, `skills`, and optional `vari
 - pi: `model` (provider/id, check with `pi --list-models`), `effort`, `tools`.
 - Claude Code: `model`, `effort`, `tools`, `mcp`, `connectors`, `agents`, `settings` (a plain settings file in this profile).
 
+For a Claude Code profile always set `tools` explicitly, never leave it out: without it the session loads every built-in tool, including the `Artifact` schema (about 13k tokens) and `Agent`, `ScheduleWakeup`, `AskUserQuestion`, `ReportFindings` and others (about 7k more), roughly 20k tokens on every request (measured 2026-12-18: 33k at the first request against 13k with a short list). Start from `[Bash, Read, Edit, Write, ToolSearch]` (jk adds `Skill`) and add only what the task needs, after grepping each chosen skill's `SKILL.md` for the tools it uses: `Glob`, `Grep` for code or file sweeps; `WebFetch` or `WebSearch` when a skill uses them; `Agent` only when the profile has `agents`; `AskUserQuestion` when a skill asks the user; `Artifact` only for a profile that publishes pages. Keep `ToolSearch` in the list whenever `Artifact` is there, or `ArtifactData`, `ArtifactComments` and `EndConversation` load inline too (about 9k tokens). A profile with no tool needs still lists its tools, e.g. `[Read, Bash]`.
+
+`context.tokens` from `jk measure` runs `claude -p /context` and undercounts an interactive session by about half (it leaves out the deferred and inline-only tools). To check a profile's real start, read the first `usage` record of one of its sessions: `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`.
+
 `context` and `cost` are written by `jk measure`, not by hand. `jk new NAME -H pi --provider openrouter -d "Use for …" -s <skill> -y` creates both YAML and prompt; `jk new` picks the first allowed model for that provider unless `--set model=…` chooses another approved one. Always run `jk skills <query>` first, from the profile's `cwd`, and read each chosen skill's `SKILL.md`. Never remove a skill just to make a profile start.
 
 ## Select a verified model first
