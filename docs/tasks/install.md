@@ -2,9 +2,9 @@
 
 # `install`
 
-Install jk on PATH, linked to this checkout
+Install jumpkit and the jk alias on PATH, linked to this checkout
 
-Installs jk with `uv tool install --editable`, so edits and a git pull are live, and `jk install` finds this checkout's skill through it ({checkout} in jk's config).
+Installs the `jumpkit` command and its `jk` alias with `uv tool install --editable`, so edits and a git pull are live, and `jk install` finds this checkout's skill through it ({checkout} in jk's config).
 
 Pass `--snapshot` for a copy instead. The repo ships no profiles: `jk install profiles` needs `--from DIR` (or profiles.bundled set in ~/.config/jk/config.yaml).
 
