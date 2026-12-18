@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Run the plain arm of the comparison: all tasks in one Sonnet session with everything loaded"
+#MISE raw_args=true
+#USAGE long_about """
+#USAGE   Asks for the tasks file, the folder the tasks run in, the model (default Sonnet), extra claude flags and the run folder, then runs the tasks headless in one session and saves its cost and context from the transcript. Tasks that edit files need a flag such as --permission-mode acceptEdits.
+#USAGE   """
+#USAGE example "mise run compare:plain" header="Answer the questions"
+set -euo pipefail
+
+uv run python -m jk.compare plain "$@"

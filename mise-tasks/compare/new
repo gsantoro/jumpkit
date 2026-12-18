@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Write a tasks file for the plain-vs-jk comparison by answering questions"
+#MISE raw_args=true
+#USAGE long_about """
+#USAGE   Asks for a file name, then for each task's id and prompt, and saves evals/<name>.yaml. Put the tasks in the order you would do them in a day; the plain arm carries its context from one to the next.
+#USAGE   """
+#USAGE example "mise run compare:new" header="Answer the questions"
+set -euo pipefail
+
+uv run python -m jk.compare new "$@"

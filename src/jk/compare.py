@@ -5,13 +5,17 @@ Costs come from the Claude Code transcripts (~/.claude/projects/*/*.jsonl), pric
 price catalogue, so both arms are counted the same way. Quality is yours to judge: the report
 writes the answers next to each other and a blank score sheet.
 
-    python -m jk.compare plain TASKS.yaml --cwd DIR       # runs the plain arm headless
-    python -m jk.compare jk TASKS.yaml [--router NAME]    # you run the router arm, it measures
-    python -m jk.compare report RUN_DIR                   # the side-by-side table
+    mise run compare:new       # write a tasks file by answering questions
+    mise run compare:plain     # runs the plain arm headless
+    mise run compare:jk        # you run the router arm, it measures
+    mise run compare:report    # the side-by-side table
+
+Every question can also be answered by an argument (python -m jk.compare plain --help).
 """
 
 import argparse
 import json
+import shlex
 import subprocess
 import sys
 import time
@@ -26,6 +30,7 @@ from jk import prices
 
 PROJECTS = Path.home() / ".claude" / "projects"
 PLAIN_MODEL = "claude-sonnet-5-5"
+EVALS = Path("evals")
 
 
 @dataclass
@@ -165,29 +170,127 @@ def jk_profiles() -> list[str]:
     return [ln.split()[0] for ln in done.stdout.splitlines() if ln.strip()]
 
 
+def interactive() -> bool:
+    return sys.stdin.isatty()
+
+
+def ask(label: str, default: str | None = None) -> str:
+    """One line of input, with a default shown in brackets; asked again until non-empty."""
+    if not interactive():
+        if default is not None:
+            return default
+        raise SystemExit(f"{label}: pass it as an argument (no terminal to ask on)")
+    while True:
+        shown = f" [{default}]" if default else ""
+        value = input(f"{label}{shown}: ").strip() or (default or "")
+        if value:
+            return value
+
+
+def pick(label: str, options: list[str], new: str | None = None) -> str:
+    """A numbered menu; returns the option's text, or, with `new`, free text for the last entry."""
+    if not options and not new:
+        raise SystemExit(f"{label}: nothing to choose from")
+    if not interactive():
+        raise SystemExit(f"{label}: pass it as an argument (no terminal to ask on)")
+    entries = [*options, *([new] if new else [])]
+    for n, name in enumerate(entries, 1):
+        print(f"{n:>3}  {name}")
+    while True:
+        answer = input(f"{label} (number): ").strip()
+        if answer.isdigit() and 0 < int(answer) <= len(entries):
+            choice = entries[int(answer) - 1]
+            return ask("Name or path") if new and choice == new else choice
+
+
 def choose_router(router: str | None) -> str:
     names = jk_profiles()
     if router:
         if names and router not in names:
             raise SystemExit(f"no jk profile {router!r}; jk ls has: {', '.join(names)}")
         return router
-    if not names or not sys.stdin.isatty():
-        raise SystemExit("pass --router NAME (jk ls lists the profiles)")
-    for n, name in enumerate(names, 1):
-        print(f"{n:>3}  {name}")
-    pick = input("Which profile is your router (number or name)? ").strip()
-    return names[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(names) else pick
+    if not names:
+        raise SystemExit("jk ls lists no profiles; pass --router NAME")
+    print("Your jk profiles:")
+    return pick("Which one is your router", names)
+
+
+def task_files() -> list[str]:
+    return sorted(str(p) for p in EVALS.glob("*.yaml"))
+
+
+def runs() -> list[str]:
+    return sorted((str(p) for p in (EVALS / "runs").glob("*") if p.is_dir()), reverse=True)
+
+
+def choose_tasks(value: str | None) -> Path:
+    if value:
+        return Path(value)
+    found = task_files()
+    print("Task files:")
+    return Path(pick("Which tasks", found, new="another file…") if found else ask("Tasks file"))
+
+
+def choose_run(value: str | None, make: bool) -> Path:
+    """An existing run folder (to add the other arm to), or a new one."""
+    if value:
+        out = Path(value)
+    else:
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        fresh = str(EVALS / "runs" / stamp)
+        existing = runs()
+        if make and existing:
+            print("Run folders (add this arm to one, or start a new one):")
+            choice = pick("Which run", existing, new=f"new: {fresh}")
+            out = Path(fresh if choice == f"new: {fresh}" else choice)
+        elif make:
+            out = Path(fresh)
+        else:
+            print("Run folders:")
+            out = Path(pick("Which run", existing))
+    if make:
+        out.mkdir(parents=True, exist_ok=True)
+    return out
 
 
 def write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=2))
 
 
+def cmd_new(a) -> None:
+    """Write a tasks file by answering questions."""
+    EVALS.mkdir(parents=True, exist_ok=True)
+    name = ask("File name", a.name or "tasks")
+    path = EVALS / (name if name.endswith(".yaml") else f"{name}.yaml")
+    print("Add tasks, one prompt each, in the order you would do them. Empty id to finish.")
+    tasks = []
+    while True:
+        tid = input(f"id of task {len(tasks) + 1} (empty to finish): ").strip()
+        if not tid:
+            break
+        tasks.append({"id": tid, "prompt": ask("  prompt")})
+    if not tasks:
+        raise SystemExit("no tasks entered; nothing written")
+    y = YAML()
+    with path.open("w") as f:
+        y.dump(tasks, f)
+    print(f"saved {path} ({len(tasks)} tasks)")
+
+
 def cmd_plain(a) -> None:
-    tasks = load_tasks(Path(a.tasks))
-    out = _run_dir(a)
+    tasks = load_tasks(choose_tasks(a.tasks))
+    cwd = Path(ask("Folder the tasks run in", a.cwd or str(Path.cwd()))).expanduser()
+    if not cwd.is_dir():
+        raise SystemExit(f"{cwd} is not a folder")
+    model = ask("Model", a.model or PLAIN_MODEL)
+    extra = a.claude_args or shlex.split(
+        input("Extra claude flags (empty for none, e.g. --permission-mode acceptEdits): ")
+        if interactive()
+        else ""
+    )
+    out = choose_run(a.run_dir, make=True)
     since = time.time()
-    answers = run_plain(tasks, Path(a.cwd), a.model, a.claude_args, out)
+    answers = run_plain(tasks, cwd, model, extra, out)
     sid = (out / "plain.session").read_text()
     cat = prices.catalogue()
     stats = [s for p in transcripts(since) if p.stem == sid and (s := session_stats(p, cat))]
@@ -195,7 +298,7 @@ def cmd_plain(a) -> None:
         out / "plain.json",
         {
             "arm": "plain",
-            "model": a.model,
+            "model": model,
             "answers": answers,
             "sessions": [asdict(s) for s in stats],
         },
@@ -204,9 +307,9 @@ def cmd_plain(a) -> None:
 
 
 def cmd_jk(a) -> None:
-    tasks = load_tasks(Path(a.tasks))
+    tasks = load_tasks(choose_tasks(a.tasks))
     router = choose_router(a.router)
-    out = _run_dir(a)
+    out = choose_run(a.run_dir, make=True)
     (out / "prompts.md").write_text(
         "\n\n".join(f"## {t['id']}\n\n{t['prompt']}" for t in tasks) + "\n"
     )
@@ -222,18 +325,10 @@ def cmd_jk(a) -> None:
     prompts = [t["prompt"] for t in tasks]
     stats = [s for p in transcripts(since) if (s := session_stats(p, cat)) and is_ours(s, prompts)]
     write_json(
-        out / "jk.json", {"arm": "jk", "router": router, "sessions": [asdict(s) for s in stats]}
+        out / "jk.json",
+        {"arm": "jk", "router": router, "sessions": [asdict(s) for s in stats]},
     )
     print(f"{len(stats)} sessions counted; saved in {out}")
-
-
-def _run_dir(a) -> Path:
-    if a.run_dir:
-        out = Path(a.run_dir)
-    else:
-        out = Path("evals/runs") / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    out.mkdir(parents=True, exist_ok=True)
-    return out
 
 
 def report(run_dir: Path) -> str:
@@ -274,7 +369,7 @@ def report(run_dir: Path) -> str:
 
 
 def cmd_report(a) -> None:
-    out = Path(a.run_dir)
+    out = choose_run(a.run_dir, make=False)
     text = report(out)
     (out / "compare.md").write_text(text)
     print(text)
@@ -283,17 +378,20 @@ def cmd_report(a) -> None:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m jk.compare", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    n = sub.add_parser("new", help="write a tasks file by answering questions")
+    n.add_argument("name", nargs="?")
+    n.set_defaults(fn=cmd_new)
     for name, fn, hlp in (
         ("plain", cmd_plain, "run the plain arm"),
         ("jk", cmd_jk, "measure the jk arm"),
     ):
         p = sub.add_parser(name, help=hlp)
-        p.add_argument("tasks")
-        p.add_argument("--run-dir")
+        p.add_argument("tasks", nargs="?", help="tasks YAML; asked for when left out")
+        p.add_argument("--run-dir", help="a run folder; asked for when left out")
         p.set_defaults(fn=fn)
         if name == "plain":
-            p.add_argument("--cwd", default=".")
-            p.add_argument("--model", default=PLAIN_MODEL)
+            p.add_argument("--cwd", help="folder the tasks run in; asked for when left out")
+            p.add_argument("--model", help=f"default {PLAIN_MODEL}")
             p.add_argument(
                 "--claude-args",
                 nargs=argparse.REMAINDER,
@@ -303,7 +401,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             p.add_argument("--router", help="the profile that routes; asked for when left out")
     r = sub.add_parser("report", help="the side-by-side table")
-    r.add_argument("run_dir")
+    r.add_argument("run_dir", nargs="?", help="a run folder; asked for when left out")
     r.set_defaults(fn=cmd_report)
     a = ap.parse_args(argv)
     a.fn(a)
