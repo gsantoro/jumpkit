@@ -292,6 +292,8 @@ def test_a_failed_build_leaves_nothing(root):
 def test_probe_parse():
     assert claude_measure.parse(json.dumps({"result": "**Tokens:** 36.5k / 1m (4%)"})) == 36500
     assert claude_measure.parse(json.dumps({"result": "**Tokens:** 812 / 1m"})) == 812
+    deferred = "**Tokens:** 14.5k / 1m\n| System tools (deferred) | 13.9k | 1.4% |"
+    assert claude_measure.parse(json.dumps({"result": deferred})) == 28400
     assert claude_measure.parse(json.dumps({"result": "**Tokens:** 1.2m / 1m"})) == 1_200_000
     with pytest.raises(JkError, match="no token count"):
         claude_measure.parse(json.dumps({"result": "nothing"}))

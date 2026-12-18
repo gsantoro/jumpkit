@@ -1,0 +1,9 @@
+# Tasks for `python -m jk.compare`. Make them realistic for your work, small, and safe to run twice
+# (read-only is easiest): both arms do every task. Keep three to five of them, in the order you
+# would do them in one day, because the plain arm carries its context from one task to the next.
+- id: explain
+  prompt: Read the README of the repo in the current folder and tell me in five lines what it is for.
+- id: find
+  prompt: List the three largest source files in this repo and say what each one does, in one line each.
+- id: review
+  prompt: Look at the last commit in this repo and say whether the message matches the change.
