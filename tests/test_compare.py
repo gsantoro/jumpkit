@@ -100,3 +100,49 @@ def test_report_side_by_side(tmp_path):
     text = compare.report(tmp_path)
     assert "| cost (USD, list prices) | 1.5 | 1.0 |" in text
     assert "| t1 |  |  |" in text
+
+
+def answers(monkeypatch, *lines):
+    it = iter(lines)
+    monkeypatch.setattr(compare, "interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _="": next(it))
+
+
+def test_ask_default_and_retry(monkeypatch):
+    answers(monkeypatch, "", "typed")
+    assert compare.ask("x", "dflt") == "dflt"
+    answers(monkeypatch, "", "typed")
+    assert compare.ask("x") == "typed"
+
+
+def test_pick_by_number_and_new(monkeypatch, capsys):
+    answers(monkeypatch, "9", "2")
+    assert compare.pick("which", ["a", "b"]) == "b"
+    answers(monkeypatch, "3", "some/file.yaml")
+    assert compare.pick("which", ["a", "b"], new="other") == "some/file.yaml"
+
+
+def test_choose_router_asks_and_assumes_nothing(monkeypatch):
+    monkeypatch.setattr(compare, "jk_profiles", lambda: ["alpha", "beta"])
+    answers(monkeypatch, "1")
+    assert compare.choose_router(None) == "alpha"
+
+
+def test_new_tasks_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(compare, "EVALS", tmp_path)
+    answers(monkeypatch, "mine", "a", "do a", "b", "do b", "")
+    compare.cmd_new(type("A", (), {"name": None})())
+    assert compare.load_tasks(tmp_path / "mine.yaml") == [
+        {"id": "a", "prompt": "do a"},
+        {"id": "b", "prompt": "do b"},
+    ]
+
+
+def test_choose_run_lists_existing_and_creates(monkeypatch, tmp_path):
+    monkeypatch.setattr(compare, "EVALS", tmp_path)
+    old = tmp_path / "runs" / "r1"
+    old.mkdir(parents=True)
+    answers(monkeypatch, "1")
+    assert compare.choose_run(None, make=True) == old
+    fresh = tmp_path / "x"
+    assert compare.choose_run(str(fresh), make=True) == fresh and fresh.is_dir()

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Print the plain-vs-jk comparison table for a run, with a blank quality sheet"
+#MISE raw_args=true
+#USAGE long_about """
+#USAGE   Asks which run folder, then prints cost, turns, output tokens and first and peak context for each arm side by side and writes compare.md in the run folder.
+#USAGE   """
+#USAGE example "mise run compare:report" header="Answer the questions"
+set -euo pipefail
+
+uv run python -m jk.compare report "$@"
