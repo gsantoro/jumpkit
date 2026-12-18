@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Measure the jk arm of the comparison: you run the tasks through a router profile you choose"
+#MISE raw_args=true
+#USAGE long_about """
+#USAGE   Asks for the tasks file, which of your jk profiles is the router (nothing is assumed about its name) and the run folder, writes the prompts to prompts.md, and waits while you paste them into the router in a Herdr pane. When you press Enter it counts every Claude session written since, so use no other session meanwhile.
+#USAGE   """
+#USAGE example "mise run compare:jk" header="Answer the questions"
+set -euo pipefail
+
+uv run python -m jk.compare jk "$@"

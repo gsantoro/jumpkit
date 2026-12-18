@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
+jumpkit = "jk.cli:entry"
 jk = "jk.cli:entry"
 
 [dependency-groups]
