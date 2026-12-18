@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-#MISE description="Install jk on PATH, linked to this checkout"
+#MISE description="Install jumpkit and the jk alias on PATH, linked to this checkout"
 #USAGE long_about """
-#USAGE   Installs jk with `uv tool install --editable`, so edits and a git pull are live, and `jk install` finds this checkout's skill through it ({checkout} in jk's config).
+#USAGE   Installs the `jumpkit` command and its `jk` alias with `uv tool install --editable`, so edits and a git pull are live, and `jk install` finds this checkout's skill through it ({checkout} in jk's config).
 #USAGE
 #USAGE   Pass `--snapshot` for a copy instead. The repo ships no profiles: `jk install profiles` needs `--from DIR` (or profiles.bundled set in ~/.config/jk/config.yaml).
 #USAGE   """
