@@ -8,7 +8,7 @@ Run with `mise run <task>`; `mise run <task> --help` shows the same as each page
 - [`docs`](docs.md): Generate docs/tasks/, one Markdown page per task, from the tasks' #MISE and #USAGE headers
 - [`doctor`](doctor.md): Check that jk on PATH is this checkout, then run jk doctor
 - [`hooks`](hooks.md): Run every git hook over the whole repo, the pre-push ones too
-- [`install`](install.md): Install jk on PATH, linked to this checkout
+- [`install`](install.md): Install jumpkit and the jk alias on PATH, linked to this checkout
 - [`jk:install`](jk/install.md): jk install: link the profiles.bundled folder if there is one, install the jumpkit skill, write shell completion
 - [`jk:uninstall`](jk/uninstall.md): jk uninstall: remove only the links and the completion script jk install made
 - [`lint`](lint.md): Lint and format-check src and tests
