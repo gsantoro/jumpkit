@@ -685,8 +685,10 @@ def _instance(profile: Profile, fresh: bool, focus: str) -> str:
         one = idle or mine[0]
         if one["agent_status"] == "blocked":
             raise JkError(f"{one['name']} is waiting for an answer; answer it in its pane first")
-        if fresh and idle:
-            _reset(idle, profile)
+        if fresh:  # the idle one is usually the session the user talks to: never wipe it
+            print(
+                f"jk: --fresh ignored: {one['name']} is a single-instance profile", file=sys.stderr
+            )
         return one["name"]  # a working agent queues the prompt, as a reply to it does
     if idle:
         if fresh:

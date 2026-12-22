@@ -247,7 +247,8 @@ def test_config_override_on_the_command_line(writer, jk):
     assert code == 1 and "unknown key" in err
 
 
-def test_launch_runs_the_agent_as_a_child(writer, jk, started):
+def test_launch_runs_the_agent_as_a_child(writer, jk, started, monkeypatch):
+    monkeypatch.setenv("JK_NO_REGISTER", "1")  # no naming thread against the real Herdr
     code, _, _ = jk("--config", "measure.timeout=9", "-H", "pi", "-p", "writer", "--", "-x")
     [(cmd, cwd, env)] = started
     assert code == 0 and cmd[0] == "pi" and cmd[-1] == "-x" and cwd is None
