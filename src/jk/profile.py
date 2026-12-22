@@ -28,6 +28,7 @@ SHARED = {
     "name": str,
     "description": str,
     "cwd": str,
+    "single": bool,
     "skills": list,
     "context": dict,
     "cost": COST,
@@ -35,6 +36,7 @@ SHARED = {
 }
 WANT = {
     str: "a string",
+    bool: "true or false",
     list: "a list of strings",
     dict: "a mapping with tokens (an integer)",
     COST: f"a mapping written by jk measure: {', '.join(COST_KEYS)}",
@@ -57,6 +59,7 @@ class Profile:
     description: str | None = None
     prompt: Path | None = None
     cwd: Path | None = None
+    single: bool = False  # one instance per Herdr workspace: send never starts a second
     options: dict = field(default_factory=dict)  # the agent's own keys, checked against its schema
     overridden: bool = False  # this run changes the profile (cwd, model, options or skills)
 
@@ -384,6 +387,7 @@ def load(
         description=conf.get("description"),
         prompt=prompt.absolute() if prompt else None,
         cwd=cwd,
+        single=bool(conf.get("single")),
         options=options,
         overridden=overridden,
     )
@@ -403,6 +407,7 @@ class Entry:
     context: dict | None = None  # {tokens}, from jk measure
     cost: dict | None = None  # COST_KEYS, from jk measure
     model: str | None = None
+    single: bool = False
     link: Path | None = None  # symlink target, when the entry is a link
     error: str | None = None
 
@@ -455,5 +460,6 @@ def list_profiles() -> list[Entry]:
                     row.context = conf.get("context")
                     row.cost = conf.get("cost")
                     row.model = conf.get("model")
+                    row.single = bool(conf.get("single"))
                 rows.append(row)
     return rows

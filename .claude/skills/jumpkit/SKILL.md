@@ -15,7 +15,7 @@ A launchable profile is `~/.config/jk/profiles/<harness>/<provider>/<name>/` (`$
 
 Each launchable folder has `profile.yaml` and may have `AGENTS.md` or `AGENTS.md.j2`. Its YAML can `extends: ../../../shared/<name>/profile.yaml`, relative to that file; pi/openai overlays can extend `../../openrouter/<name>/profile.yaml` and override only `model`. Child scalar fields and lists replace the parent; declared `variables` merge by key. A child prompt replaces the inherited prompt. Templates have only explicitly declared variables, and undefined names and unsafe operations fail before launch. Relative `cwd`, `settings`, and skill paths are relative to the YAML file that declared them. Missing bases, cycles, root escapes and unresolved skills stop the launch.
 
-The shared fields are `name`, `description`, `cwd`, `skills`, and optional `variables`; harness-only fields are:
+The shared fields are `name`, `description`, `cwd`, `skills`, optional `variables`, and optional `single: true` (only one instance per Herdr workspace: `jk send` always goes to it, `jk close` without `-p` keeps it, `jk -p` by hand refuses a second unless `--force`); harness-only fields are:
 - pi: `model` (provider/id, check with `pi --list-models`), `effort`, `tools`.
 - Claude Code: `model`, `effort`, `tools`, `mcp`, `connectors`, `agents`, `settings` (a plain settings file in this profile).
 
