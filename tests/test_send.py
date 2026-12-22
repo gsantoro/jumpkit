@@ -200,7 +200,7 @@ def test_first_send_opens_the_profile_workspace(fake, root, jk):
     assert fake.did("tab", "rename") == [("tab", "rename", "w1:t1", "summarise <url>")]
     [run] = fake.did("pane", "run")
     assert run == (
-        "pane", "run", "w1:p1", "env -u JK_SESSION -u JK_CONFIG_OVERRIDES jk -H pi --provider openrouter -p script-writer"
+        "pane", "run", "w1:p1", "env -u JK_SESSION -u JK_CONFIG_OVERRIDES JK_NO_REGISTER=1 jk -H pi --provider openrouter -p script-writer"
     )  # fmt: skip
     worker = fake.find("script-writer")
     assert worker["pane_id"] == "w1:p1"
@@ -513,3 +513,161 @@ def test_a_second_instance_tab_carries_its_number():
     assert herdr.tab_label("Q3 pricing review", 1) == "Q3 pricing review"
     assert herdr.tab_label("Q3 pricing review", 2) == "Q3 pricing review 2"
     assert herdr.tab_label("Fix the bug\nmore detail", 1) == "Fix the bug"
+
+
+# ------------------------------------------------------------------ single-instance profiles
+
+
+@pytest.fixture
+def single(fake, root):
+    make_profile(root, "router", "skills: []\nsingle: true")
+    return fake
+
+
+def test_single_send_to_a_working_instance_delivers_to_it(single, jk):
+    pane = single.workspace("router")
+    busy = single.add("router", status="working", pane=pane)
+    code, _, _ = jk("send", "-p", "router", "x")
+    assert code == 0 and len(busy["prompts"]) == 1
+    assert not single.did("tab", "create") and not single.did("workspace", "create")
+
+
+def test_single_send_never_starts_a_second_when_all_are_busy(single, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    single.workspace("router")
+    single.add("router", status="working", pane="w1:p1")
+    jk("send", "-p", "router", "x")
+    assert single.find("router-2") is None and not single.did("pane", "run")
+
+
+def test_single_send_ignores_fresh_and_never_resets_the_instance(single, jk):
+    idle = single.add("router", status="idle")
+    code, _, err = jk("send", "-p", "router", "--fresh", "x")
+    assert code == 0 and "--fresh ignored" in err
+    assert len(idle["prompts"]) == 1 and idle["prompts"][0].startswith(
+        "Read "
+    )  # no /new, no /clear
+    assert idle["agent_session"]["value"] == "s1"
+
+
+def test_single_send_to_a_blocked_instance_fails_and_types_nothing(single, jk):
+    blocked = single.add("router", status="blocked")
+    code, _, err = jk("send", "-p", "router", "x")
+    assert code != 0 and "router is waiting for an answer" in err
+    assert blocked["prompts"] == [] and not single.did("pane", "run")
+
+
+def test_single_send_starts_one_when_none_exists(single, jk):
+    code, _, _ = jk("send", "-p", "router", "x")
+    assert code == 0 and len(single.did("pane", "run")) == 1
+    assert len(single.find("router")["prompts"]) == 1
+
+
+def test_single_send_ignores_another_workspaces_instance(single, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    single.add("router", status="working", pane="w2:p1")
+    jk("send", "-p", "router", "x")
+    assert single.find("router-2")["prompts"] and single.find("w2:p1")["prompts"] == []
+
+
+def test_single_send_finds_a_registered_instance_by_name(single, jk):
+    idle = single.add("router", status="idle")
+    jk("send", "-p", "router", "x")
+    assert len(idle["prompts"]) == 1
+
+
+def test_close_without_a_profile_keeps_a_single_instance(single, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    router = single.add("router", status="idle", pane="w0:p30")
+    other = single.add("script-writer", status="idle", pane="w0:p31")
+    jk("close")
+    assert "w0:p30" in single.agents and "w0:p31" not in single.agents and router and other
+
+
+def test_close_with_the_profile_closes_a_single_instance(single, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    single.add("router", status="idle", pane="w0:p30")
+    jk("close", "-p", "router")
+    assert "w0:p30" not in single.agents
+
+
+# -- registration of a hand-started session
+
+
+def test_register_names_an_unnamed_pane(single):
+    single.add(None, status="working", pane="w1:p1")
+    cli._register("router", "pi", "w1:p1")
+    assert single.find("w1:p1")["name"] == "router"
+
+
+def test_register_numbers_after_another_workspaces_instance(single):
+    single.add("router", pane="w2:p1")
+    single.add(None, pane="w1:p1")
+    cli._register("router", "pi", "w1:p1")
+    assert single.find("w1:p1")["name"] == "router-2"
+
+
+def test_register_never_renames_a_named_pane(single):
+    single.add("mine", pane="w1:p1")
+    cli._register("router", "pi", "w1:p1")
+    assert single.find("w1:p1")["name"] == "mine"
+
+
+def test_a_pane_started_by_send_does_not_register(single, jk):
+    jk("send", "-p", "script-writer", "x")
+    [run] = single.did("pane", "run")
+    assert "JK_NO_REGISTER=1" in run[3]
+
+
+# -- starting one by hand
+
+
+def test_hand_start_names_the_pane_while_the_agent_runs(single, jk, monkeypatch):
+    """launch() runs the agent as a child (never exec), so the naming thread outlives the start."""
+    import time
+
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p1")
+    monkeypatch.delenv("JK_NO_REGISTER", raising=False)
+    monkeypatch.setattr(cli, "_interactive", lambda: True)  # a human's pane has a terminal
+    single.add(None, status="working", pane="w1:p1")
+    named_during_run = []
+
+    class Child:
+        pid = 1
+
+        def wait(self):
+            deadline = time.monotonic() + 5
+            while not single.find("w1:p1")["name"] and time.monotonic() < deadline:
+                time.sleep(0.01)
+            named_during_run.append(single.find("w1:p1")["name"])
+            return 0
+
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda cmd, cwd=None, env=None: Child())
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/bin/{name}")
+    code, _, err = jk("-p", "router")
+    assert code == 0, err
+    assert named_during_run == ["router"]
+
+
+def test_launch_never_replaces_the_process():
+    import inspect
+
+    assert "os.exec" not in inspect.getsource(cli)  # an exec would kill the naming thread
+
+
+def test_hand_start_refused_when_the_workspace_has_one(single, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    single.add("router", status="idle", pane="w1:p5")
+    with pytest.raises(cli.JkError, match="w1:p5"):
+        cli._refuse_second("router", "pi", None, False)
+    cli._refuse_second("router", "pi", None, True)  # --force
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w2")
+    cli._refuse_second("router", "pi", None, False)  # another workspace is fine
+
+
+def test_jk_p_refuses_a_second_single_instance(single, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    single.add("router", status="idle", pane="w1:p5")
+    code, _, err = jk("-p", "router")
+    assert code != 0 and "w1:p5" in err and "--force" in err
