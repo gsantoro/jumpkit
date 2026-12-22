@@ -508,11 +508,14 @@ def _wait_gone(pane: str) -> None:
 
 
 def _identity(profile: Profile) -> str:
-    name = profile.name
+    return _identity_of(profile.name)
+
+
+def _identity_of(name: str) -> str:
     if len(name) > NAME_MAX - 5:
         import hashlib
 
-        name = f"{profile.name[: NAME_MAX - 14]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+        return f"{name[: NAME_MAX - 14]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
     return name
 
 
@@ -735,16 +738,17 @@ def close(
             "jk close: no current workspace (HERDR_WORKSPACE_ID); pass --workspace ID or --all-workspaces"
         )
     if profile:
-        p = load(profile, agent=agent, provider=provider)
-        profiles = [(_identity(p), p.agent)]
+        kind, name = find(profile, agent, provider)  # no load: skills are not needed
+        profiles = [(_identity_of(name), kind)]
     else:
-        profiles = [
-            (_identity(load(e.name, agent=e.agent, provider=e.provider)), e.agent)
-            for e in list_profiles()
-            if not e.error
-            and (not agent or e.agent == agent)
-            and (not provider or e.provider == provider)
-        ]
+        profiles = []
+        for e in list_profiles():
+            if (agent and e.agent != agent) or (provider and e.provider != provider):
+                continue
+            if e.error:
+                print(f"jk: close: skipping {e.name}: {e.error}", file=sys.stderr)
+            else:
+                profiles.append((_identity_of(e.name), e.agent))
     me = os.environ.get("HERDR_PANE_ID")
     finished = [
         a
