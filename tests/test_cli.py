@@ -903,3 +903,27 @@ def test_plugin_skill_by_qualified_name(root, jk):
     install_plugin(root, "p@m", "plugged")
     make_profile(root, "w", "skills: [p:plugged]", agent="claude")
     assert jk("-H", "claude", "-p", "w", "--dry-run")[0] == 0
+
+
+# ----------------------------------------------------------------------- close
+
+
+def test_close_survives_a_profile_that_cannot_resolve_its_skills(root, jk, monkeypatch):
+    make_profile(root, "good", agent="claude")
+    make_profile(root, "bad", yaml="skills: [no-such-skill]\n", agent="claude")
+    make_profile(root, "torn", yaml="::: not yaml [", agent="claude")
+    monkeypatch.setenv("HERDR_ENV", "1")
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    calls = []
+
+    def call(*args):
+        calls.append(args)
+        if args[:2] == ("agent", "list"):
+            return {"agents": []}
+        return {}
+
+    monkeypatch.setattr(cli.herdr, "call", call)
+    code, _, err = jk("close")
+    assert code == 0 and "no finished instances" in err
+    assert "skipping torn" in err and "no-such-skill" not in err
+    assert calls == [("agent", "list")]
