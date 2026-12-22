@@ -540,6 +540,16 @@ def test_single_send_never_starts_a_second_when_all_are_busy(single, jk, monkeyp
     assert single.find("router-2") is None and not single.did("pane", "run")
 
 
+def test_single_send_ignores_fresh_and_never_resets_the_instance(single, jk):
+    idle = single.add("router", status="idle")
+    code, _, err = jk("send", "-p", "router", "--fresh", "x")
+    assert code == 0 and "--fresh ignored" in err
+    assert len(idle["prompts"]) == 1 and idle["prompts"][0].startswith(
+        "Read "
+    )  # no /new, no /clear
+    assert idle["agent_session"]["value"] == "s1"
+
+
 def test_single_send_to_a_blocked_instance_fails_and_types_nothing(single, jk):
     blocked = single.add("router", status="blocked")
     code, _, err = jk("send", "-p", "router", "x")
@@ -610,6 +620,40 @@ def test_a_pane_started_by_send_does_not_register(single, jk):
 
 
 # -- starting one by hand
+
+
+def test_hand_start_names_the_pane_while_the_agent_runs(single, jk, monkeypatch):
+    """launch() runs the agent as a child (never exec), so the naming thread outlives the start."""
+    import time
+
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p1")
+    monkeypatch.delenv("JK_NO_REGISTER", raising=False)
+    monkeypatch.setattr(cli, "_interactive", lambda: True)  # a human's pane has a terminal
+    single.add(None, status="working", pane="w1:p1")
+    named_during_run = []
+
+    class Child:
+        pid = 1
+
+        def wait(self):
+            deadline = time.monotonic() + 5
+            while not single.find("w1:p1")["name"] and time.monotonic() < deadline:
+                time.sleep(0.01)
+            named_during_run.append(single.find("w1:p1")["name"])
+            return 0
+
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda cmd, cwd=None, env=None: Child())
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/bin/{name}")
+    code, _, err = jk("-p", "router")
+    assert code == 0, err
+    assert named_during_run == ["router"]
+
+
+def test_launch_never_replaces_the_process():
+    import inspect
+
+    assert "os.exec" not in inspect.getsource(cli)  # an exec would kill the naming thread
 
 
 def test_hand_start_refused_when_the_workspace_has_one(single, monkeypatch):
