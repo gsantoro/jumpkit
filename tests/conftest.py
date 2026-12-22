@@ -77,7 +77,9 @@ def claude_json(root: Path, data: dict) -> None:
     (root / "home/.claude.json").write_text(json.dumps(data))
 
 
-def install_plugin(root: Path, plugin_id: str, skill: str | None = None) -> Path:
+def install_plugin(
+    root: Path, plugin_id: str, skill: str | None = None, declare: dict | None = None
+) -> Path:
     """A Claude Code plugin in installed_plugins.json; returns its install folder."""
     path = root / "plugins" / plugin_id
     path.mkdir(parents=True)
@@ -86,7 +88,10 @@ def install_plugin(root: Path, plugin_id: str, skill: str | None = None) -> Path
     registry = root / "home/.claude/plugins/installed_plugins.json"
     registry.parent.mkdir(parents=True, exist_ok=True)
     data = json.loads(registry.read_text()) if registry.exists() else {"plugins": {}}
-    data["plugins"][plugin_id] = [{"scope": "user", "installPath": str(path)}]
+    entry = {"scope": "user", "installPath": str(path)}
+    if declare:
+        entry["entryDeclarations"] = declare
+    data["plugins"][plugin_id] = [entry]
     registry.write_text(json.dumps(data))
     return path
 
