@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from itertools import chain, count
@@ -331,6 +332,22 @@ def _session_dir() -> Path:
     return config.cache_dir() / "sessions" / str(os.getpid())
 
 
+def _register_in_herdr(request: dict) -> None:
+    """In a Herdr pane, name this session's agent in the background, as `jk send` would."""
+    pane = os.environ.get("HERDR_PANE_ID")
+    if os.environ.get("HERDR_ENV") != "1" or not pane or os.environ.get(NO_REGISTER):
+        return
+    name = request["name"]
+    if not PROFILE_NAME.fullmatch(_identity_of(name)):
+        return
+    agent = request.get("agent") or os.environ.get("JK_HARNESS") or ""
+    try:
+        agent = load(name, agent=request.get("agent"), provider=request.get("provider")).agent
+    except JkError:
+        return  # build reports it right after
+    threading.Thread(target=_register, args=(name, agent, pane), daemon=True).start()
+
+
 def launch(request: dict, extra: list[str]) -> int:
     """Run the agent as a child; when `jk switch` asked for another profile, start that one."""
     session_env = config.get("session_env")
@@ -343,6 +360,7 @@ def launch(request: dict, extra: list[str]) -> int:
             f"no terminal on stdin/stdout, so {request['name']} would block: in a Herdr pane"
             f' hand the work on with `jk send -p {request["name"]} "<brief>"` (`--wait` for the reply)'
         )
+    _register_in_herdr(request)
     session = _session_dir()
     session.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, session_env: str(session)}
@@ -392,6 +410,12 @@ def run(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print the command, start nothing.")
     ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force", help="Start a single-instance profile even if the workspace has one."
+        ),
+    ] = False,
 ) -> int:
     """Start the profile's agent in this terminal: `jk -p PROFILE`."""
     request = {
@@ -402,6 +426,10 @@ def run(
         "cwd": cwd,
         "sets": sets,
     }
+    if os.environ.get("HERDR_ENV") == "1" and not dry_run:
+        prof = load(profile, agent=agent, provider=provider)
+        if prof.single:
+            _refuse_second(prof.name, prof.agent, None, force)
     if dry_run:
         prof, cmd = build(**request, extra=extra or [])
         cd = f"cd {shlex.quote(str(prof.cwd))} && " if prof.cwd else ""
@@ -455,6 +483,7 @@ def switch(
 NAME_MAX = 29  # Herdr names stop at 32 characters: room for "-<n>"
 PROFILE_NAME = re.compile(rf"[a-z][a-z0-9_-]{{0,{NAME_MAX - 1}}}")
 READY = ("idle", "done")
+NO_REGISTER = "JK_NO_REGISTER"  # set in panes `jk send` starts: it names their agent itself
 REPLY_FOOTER = """
 
 ---
@@ -554,7 +583,7 @@ def _start(profile: Profile, name: str, focus: str) -> None:
     """Start `jk -p PROFILE` in a new pane and give its agent the instance name."""
     pane = _new_pane(profile, name, focus)
     # a pane is a new terminal: this session's nesting guard and one-run --config stay here
-    env = ["env", "-u", config.get("session_env"), "-u", config.OVERRIDES_ENV]
+    env = ["env", "-u", config.get("session_env"), "-u", config.OVERRIDES_ENV, NO_REGISTER + "=1"]
     herdr.call(
         "pane",
         "run",
@@ -588,36 +617,85 @@ def _reset(seen: dict, profile: Profile) -> None:
     herdr.call("agent", "rename", pane, name)
 
 
-def _instance(profile: Profile, fresh: bool, focus: str) -> str:
-    """The name of the instance that gets the brief: the first idle one, or a new one."""
-    identity = _identity(profile)
+def _free_name(identity: str, agents: list[dict]) -> str:
+    """The first of <identity>, <identity>-2, ... that no agent in any workspace has."""
+    taken = {a["name"] for a in agents if a.get("name")}  # names are unique across workspaces
+    return next(
+        n for n in chain([identity], (f"{identity}-{i}" for i in count(2))) if n not in taken
+    )
+
+
+def _instances(profile_name: str, kind: str, workspace: str | None) -> list[dict]:
+    """The named instances of a profile that run `kind`, lowest number first; only those in
+    `workspace` when it is given."""
+    identity = _identity_of(profile_name)
     pattern = _instance_names(identity)
-    agents = [
-        a
-        for a in herdr.call("agent", "list").get("agents", [])
-        if a.get("name") and pattern.fullmatch(a["name"])
-    ]
-    # only the caller's workspace: never hand off to another
-    here = os.environ.get("HERDR_WORKSPACE_ID")
-    mine = sorted(
+    return sorted(
         (
             a
-            for a in agents
-            if a["agent"] == profile.agent and (not here or a.get("workspace_id") == here)
+            for a in herdr.call("agent", "list").get("agents", [])
+            if a.get("name")
+            and pattern.fullmatch(a["name"])
+            and a["agent"] == kind
+            and (not workspace or a.get("workspace_id") == workspace)
         ),
         key=lambda a: _number(a["name"], identity),
     )
+
+
+def _register(profile_name: str, kind: str, pane: str) -> None:
+    """Give the agent of a hand-started `jk -p` session its instance name, so send, reply and
+    close find it. Waits for Herdr to see the agent; never renames one that has a name."""
+    try:
+        seen = _wait_for(pane, lambda a: True)
+        if seen.get("name"):
+            return
+        agents = herdr.call("agent", "list").get("agents", [])
+        herdr.call("agent", "rename", pane, _free_name(_identity_of(profile_name), agents))
+    except JkError:
+        pass  # Herdr never saw an agent, or is not answering: the session runs unnamed
+
+
+def _refuse_second(profile_name: str, kind: str, workspace: str | None, force: bool) -> None:
+    """`jk -p` of a single profile, by hand, where the workspace already has its instance."""
+    workspace = workspace or os.environ.get("HERDR_WORKSPACE_ID")
+    if force or not workspace:
+        return
+    me = os.environ.get("HERDR_PANE_ID")
+    for a in _instances(profile_name, kind, workspace):
+        if a["pane_id"] != me:
+            raise JkError(
+                f"{profile_name} is a single-instance profile and {a['name']} already runs in "
+                f"pane {a['pane_id']} of this workspace; go there, or start another with --force"
+            )
+
+
+def _instance(profile: Profile, fresh: bool, focus: str) -> str:
+    """The name of the instance that gets the brief: the first idle one, or a new one. A single
+    profile's instance gets it whatever it is doing; a second one is never started."""
+    identity = _identity(profile)
+    # only the caller's workspace: never hand off to another
+    here = os.environ.get("HERDR_WORKSPACE_ID")
+    mine = _instances(profile.name, profile.agent, here)
     for a in mine:
         if a["agent_status"] == "blocked":
             print(f"jk: {a['name']} is waiting for an answer", file=sys.stderr)
     idle = next((a for a in mine if a["agent_status"] in READY), None)
+    if profile.single and mine:
+        one = idle or mine[0]
+        if one["agent_status"] == "blocked":
+            raise JkError(f"{one['name']} is waiting for an answer; answer it in its pane first")
+        if fresh:  # the idle one is usually the session the user talks to: never wipe it
+            print(
+                f"jk: --fresh ignored: {one['name']} is a single-instance profile", file=sys.stderr
+            )
+        return one["name"]  # a working agent queues the prompt, as a reply to it does
     if idle:
         if fresh:
             _reset(idle, profile)
         return idle["name"]
-    taken = {a["name"] for a in agents}  # the other agent's twin keeps its name
-    candidates = chain([identity], (f"{identity}-{i}" for i in count(2)))
-    name = next(n for n in candidates if n not in taken)
+    # the other agent's twin keeps its name
+    name = _free_name(identity, herdr.call("agent", "list").get("agents", []))
     _start(profile, name, focus)
     return name
 
@@ -747,6 +825,8 @@ def close(
                 continue
             if e.error:
                 print(f"jk: close: skipping {e.name}: {e.error}", file=sys.stderr)
+            elif e.single:  # only an explicit -p closes a single instance
+                continue
             else:
                 profiles.append((_identity_of(e.name), e.agent))
     me = os.environ.get("HERDR_PANE_ID")
