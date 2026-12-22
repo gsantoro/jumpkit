@@ -321,3 +321,15 @@ def test_list_profiles(root):
 def test_list_without_root(root, monkeypatch):
     monkeypatch.setenv("JK_PROFILES", str(root / "missing"))
     assert list_profiles() == []
+
+
+def test_single_defaults_to_false_and_reads_true(root):
+    make_profile(root, "many", "skills: []")
+    make_profile(root, "one", "skills: []\nsingle: true")
+    assert load("many").single is False and load("one").single is True
+
+
+def test_single_must_be_a_boolean(root):
+    make_profile(root, "bad", "skills: []\nsingle: yes please")
+    with pytest.raises(ProfileError, match="'single' must be true or false"):
+        load("bad")

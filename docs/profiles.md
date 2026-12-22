@@ -11,6 +11,7 @@ A child YAML can set `extends: ../../../shared/code/profile.yaml` (relative to i
 name: notes-writer                  # the folder's name; jk refuses a mismatch
 description: Example notes
 cwd: ~/workspace/notes                 # optional: where the agent starts; relative = from this folder
+single: true                           # optional: one instance per Herdr workspace (default false)
 skills:                                # names, origin:name or paths
   - example-plugin
 model: claude-haiku-5-5                # must belong to allowed_models.claude.anthropic
