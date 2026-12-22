@@ -13,10 +13,18 @@ from jk.skills import Skill, children
 
 
 def installed_skills() -> list[Skill]:
-    """<installPath>/skills/<name> for every installed plugin, origin: the plugin's name."""
+    """The skills of every installed plugin, origin: the plugin's name: <installPath>/skills
+    plus the paths the install declares, each a folder of skills or a skill folder itself."""
     found: list[Skill] = []
-    for _, name, path in plugins.installed():
-        found += children(path / "skills", name)
+    for _, name, path, decl in plugins._installs():
+        for root in plugins.declared(path, decl, "skills"):
+            for skill in (
+                [Skill(root.name, name, root)]
+                if (root / "SKILL.md").is_file()
+                else children(root, name)
+            ):
+                if all(skill.path != s.path for s in found):
+                    found.append(skill)
     return found
 
 
@@ -44,15 +52,21 @@ def native_names(cwd: Path) -> dict[str, Path]:
 
 
 def plugin_agents(names: list[str]) -> dict[str, Path]:
-    """`plugin:agent` -> <installPath>/agents/<agent>.md; an unknown name is an error."""
-    paths = {name: path for _, name, path in plugins.installed()}
+    """`plugin:agent` -> <installPath>/agents/<agent>.md or a declared agent file; an unknown name is an error."""
+    installs = {name: (path, decl) for _, name, path, decl in plugins._installs()}
     found: dict[str, Path] = {}
     missing = []
     for full in names:
         plugin, _, agent = full.partition(":")
-        f = paths.get(plugin, Path("/nonexistent")) / "agents" / f"{agent}.md"
-        if agent and f.is_file():
-            found[full] = f
+        path, decl = installs.get(plugin, (Path("/nonexistent"), {}))
+        files = [
+            f
+            for root in plugins.declared(path, decl, "agents")
+            for f in ([root] if root.suffix == ".md" else [root / f"{agent}.md"])
+            if f.stem == agent and f.is_file()
+        ]
+        if agent and files:
+            found[full] = files[0]
         else:
             missing.append(full)
     if missing:

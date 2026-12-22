@@ -9,6 +9,7 @@ from conftest import claude_json, install_plugin, make_skill
 from jk import JkError
 from jk.adapters.claude import ClaudeAdapter, session
 from jk.adapters.claude import measure as claude_measure
+from jk.adapters.claude import skills as claude_skills
 from jk.profile import Profile
 
 
@@ -316,3 +317,46 @@ def test_validate_and_choices(root):
         ("mcp", "Claude Code MCP servers:", ["a", "qmd"]),
         ("connectors", "claude.ai connectors:", ["Gmail"]),
     ]
+
+
+# ------------------------------------------------------- declared plugin skills
+
+
+def _names(skills):
+    return sorted((s.origin, s.name) for s in skills)
+
+
+def test_plugin_skills_declared_in_the_plugin_root(root):
+    plugin = install_plugin(root, "frames@m", declare={"skills": ["./one", "./two"]})
+    make_skill(plugin / "one")
+    make_skill(plugin / "two")
+    make_skill(plugin / "undeclared")
+    assert _names(claude_skills.installed_skills()) == [("frames", "one"), ("frames", "two")]
+
+
+def test_plugin_skills_default_folder_without_a_declaration(root):
+    install_plugin(root, "notes@m", "k")
+    assert _names(claude_skills.installed_skills()) == [("notes", "k")]
+
+
+def test_plugin_skills_declared_folder_adds_to_the_default(root):
+    plugin = install_plugin(root, "mix@m", "base", declare={"skills": "./extra"})
+    make_skill(plugin / "extra/more")
+    make_skill(plugin / "extra/base")  # a second skill of the same name is its own path
+    assert _names(claude_skills.installed_skills()) == [
+        ("mix", "base"),
+        ("mix", "base"),
+        ("mix", "more"),
+    ]
+
+
+def test_plugin_skills_declared_outside_the_plugin_are_ignored(root):
+    install_plugin(root, "out@m", declare={"skills": ["../evil", "/etc"]})
+    make_skill(root / "plugins/evil")
+    assert claude_skills.installed_skills() == []
+
+
+def test_plugin_agents_declared_file(root):
+    plugin = install_plugin(root, "ag@m", declare={"agents": ["./reviewer.md"]})
+    (plugin / "reviewer.md").write_text("x")
+    assert claude_skills.plugin_agents(["ag:reviewer"]) == {"ag:reviewer": plugin / "reviewer.md"}
