@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime
+from importlib import metadata
 from itertools import chain, count
 from pathlib import Path
 from typing import Annotated
@@ -1030,6 +1031,19 @@ def ls(
 
 
 app.command("list", help="Same as `jk ls`.")(ls)
+
+
+@app.command()
+def version() -> None:
+    """Print jk's version, and the last commit of the checkout it runs from."""
+    print(f"jk {metadata.version('jumpkit')}")
+    # a copy (not a checkout) has no .git, and git must not pick up a repo above it
+    if not (config.CHECKOUT / ".git").exists():
+        print("commit unknown: not running from a git checkout")
+        return
+    log = ["git", "-C", str(config.CHECKOUT), "log", "-1", "--format=commit %h %cs"]
+    out = subprocess.run(log, capture_output=True, text=True, check=False)
+    print(out.stdout.strip() or f"commit unknown: {out.stderr.strip()}")
 
 
 @app.command()
