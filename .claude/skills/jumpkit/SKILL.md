@@ -40,7 +40,8 @@ Keep `AGENTS.md` under ~30 lines. State the role, work location, and how the use
 ## Check before launching
 
 ```bash
-jk                                  # lists harness, provider, name, skills, model and errors
+jk                                  # lists name and model; `jk ls -v` adds harness, provider, skills and errors
+jk ls --json                        # every field, errors included: read this rather than the table; `--columns name,skill_names` narrows it
 jk -H pi --provider openai -p code --dry-run
 jk doctor                           # links, skill and completion
 JK_PROFILES=examples/profiles jk -H claude -p example --dry-run   # from the jumpkit checkout: its sample profile, nothing installed
