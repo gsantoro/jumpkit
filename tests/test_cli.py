@@ -397,6 +397,32 @@ def test_ls_table_in_a_terminal(root, jk, monkeypatch):
     assert "2.2k" in jk("ls", "--verbose")[1]
 
 
+def test_ls_json_and_columns(root, jk):
+    make_profile(root, "w", f"skills: [a, b]\n{COST}", agent="claude")
+    [record] = json.loads(jk("ls", "--json")[1])
+    assert record["name"] == "w" and record["skill_names"] == ["a", "b"]
+    assert record["price"] == {"input": 2.0, "output": 10.0} and record["context"] is None
+    assert json.loads(jk("ls", "--json", "--columns", "name,skills")[1]) == [
+        {"name": "w", "skills": 2, "error": None}
+    ]
+    assert jk("ls", "-vvv", "--columns", "name, skill_names")[1] == "w\ta,b\n"
+    assert jk("-H", "pi", "--json")[1] == "[]\n"
+    code, _, err = jk("ls", "--columns", "nope")
+    assert code == 1 and "--columns takes: harness" in err
+
+
+def test_ls_vim(root, jk, monkeypatch):
+    make_profile(root, "w", "model: claude-sonnet-5-5", agent="claude")
+    code, _, err = jk("ls", "--vim")
+    assert code == 1 and "needs a terminal" in err
+    calls = []
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **kw: calls.append(kw["input"]))
+    assert jk("ls", "--vim")[0] == 0
+    assert calls == ["NAME  MODEL\nw     claude-sonnet-5-5\n"]
+
+
 def test_skills_command(root, jk):
     a = make_skill(root / "skills-a/tdd")
     make_skill(root / "skills-b/review")

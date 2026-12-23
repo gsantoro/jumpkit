@@ -913,6 +913,72 @@ def _tokens(n: int) -> str:
     return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
 
 
+# `jk ls` columns, in table order: the name --columns and --json use, and the table's header.
+LS_COLUMNS = {
+    "harness": "HARNESS",
+    "provider": "PROVIDER",
+    "name": "NAME",
+    "skills": "SKILLS",
+    "context": "CONTEXT",
+    "model": "MODEL",
+    "price": "$/1M IN/OUT",
+    "turns": f"{prices.TURNS} TURNS",
+    "description": "DESCRIPTION",
+    "pinned": "PINNED",
+    "skill_names": "SKILL NAMES",
+}
+
+
+def _record(e) -> dict:
+    """One profile as `jk ls --json` prints it; null is what `jk measure` has not stored."""
+    c = e.cost
+    return {
+        "harness": e.agent,
+        "provider": e.provider,
+        "name": e.name,
+        "skills": e.skills,
+        "context": e.context["tokens"] if e.context else None,
+        "model": e.model or None,
+        "price": {"input": c["input"], "output": c["output"]} if c else None,
+        "turns": c["turns_100"] if c else None,
+        "description": e.description or None,
+        "pinned": str(e.cwd) if e.cwd else None,
+        "skill_names": list(e.skill_names),
+        "error": e.error or None,
+    }
+
+
+def _cells(e, tty: bool) -> dict[str, str]:
+    """One profile's values as text: for people in a terminal, else for the tab-separated lines."""
+    r = _record(e)
+    price = f"${r['price']['input']:.2f}/${r['price']['output']:.2f}" if r["price"] else ""
+    turns = f"${r['turns']:.2f}" if r["turns"] is not None else ""
+    size = "" if r["context"] is None else (_tokens if tty else str)(r["context"])
+    cells = {
+        **r,
+        "skills": str(r["skills"]),
+        "context": size,
+        "model": r["model"] or "",
+        "price": price,
+        "turns": turns,
+        "description": r["error"] or r["description"] or "",
+        "pinned": r["pinned"] or "",
+        "skill_names": (", " if tty else ",").join(r["skill_names"]),
+    }
+    if not tty:
+        cells["pinned"] = f"pinned:{r['pinned']}" if r["pinned"] else "-"
+    return cells
+
+
+def _vim(text: str) -> None:
+    if not sys.stdout.isatty():
+        raise JkError("--vim needs a terminal")
+    if not shutil.which("vim"):
+        raise JkError("--vim: vim is not installed")
+    # read-only, one line per profile; `-` reads the text from stdin and keys from the terminal
+    subprocess.run(["vim", "-R", "-c", "set nowrap", "-"], input=text, text=True, check=False)
+
+
 @app.command("ls")
 def ls(
     agent: Annotated[
@@ -932,10 +998,34 @@ def ls(
             "-vvv also lists each profile's pinned folder and skill names.",
         ),
     ] = 0,
+    columns: Annotated[
+        str | None,
+        typer.Option(
+            "--columns",
+            help=f"Only these columns, in this order, comma-separated: {', '.join(LS_COLUMNS)}. "
+            "Overrides -v.",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="A JSON array with every field (or those in --columns, plus error).",
+        ),
+    ] = False,
+    vim: Annotated[
+        bool,
+        typer.Option("--vim", help="Open the output in vim, read-only and unwrapped."),
+    ] = False,
 ) -> None:
     """List profile names and models (also bare `jk`). Use --verbose for details."""
     if agent:
         get_adapter(agent)
+    keys = None
+    if columns is not None:
+        keys = [k.strip().lower() for k in columns.split(",") if k.strip()]
+        if not keys or set(keys) - set(LS_COLUMNS):
+            raise JkError(f"--columns takes: {', '.join(LS_COLUMNS)}")
     rows = [
         e
         for e in list_profiles()
@@ -943,90 +1033,50 @@ def ls(
     ]
     if not rows:
         print(f"no {agent + ' ' if agent else ''}profiles in {profiles_root()}", file=sys.stderr)
+        if not as_json:
+            return
+    if as_json:
+        records = [_record(e) for e in rows]
+        if keys:
+            records = [{k: r[k] for k in [*keys, "error"]} for r in records]
+        text = json.dumps(records, indent=2)
+        _vim(text + "\n") if vim else print(text)
         return
-
-    def costs(e) -> tuple[str, str]:
-        """From jk measure's `cost`; re-measure after changing the model."""
-        c = e.cost
-        if not c:
-            return "", ""
-        return f"${c['input']:.2f}/${c['output']:.2f}", f"${c['turns_100']:.2f}"
+    full = verbose or keys  # more than the plain name and model
+    shown = keys or (
+        list(LS_COLUMNS)[: None if verbose >= 3 else -2] if verbose else ["name", "model"]
+    )
+    if vim:  # aligned like the table, but nothing cut or wrapped
+        table = [[LS_COLUMNS[k] for k in shown]]
+        for e in rows:
+            cells = _cells(e, tty=True)
+            table.append([" ".join(cells[k].split()) or "-" for k in shown])
+        widths = [max(map(len, col)) for col in zip(*table)]
+        _vim("".join("  ".join(map(str.ljust, r, widths)).rstrip() + "\n" for r in table))
+        return
 
     if not sys.stdout.isatty():
         for e in rows:
-            if not verbose:
-                print(f"{e.name}\t{e.model or ''}")
-                continue
-            size = str(e.context["tokens"]) if e.context else ""
-            per_m, turns = costs(e)
-            desc = e.error or e.description or ""
-            print(
-                "\t".join(
-                    [
-                        e.agent,
-                        e.provider,
-                        e.name,
-                        str(e.skills),
-                        size,
-                        e.model or "",
-                        per_m,
-                        turns,
-                        desc,
-                        *(
-                            [f"pinned:{e.cwd}" if e.cwd else "-", ",".join(e.skill_names)]
-                            if verbose >= 3
-                            else []
-                        ),
-                    ]
-                )
-            )
+            cells = _cells(e, tty=False)
+            print("\t".join(cells[k] for k in shown))
         return
     from rich.console import Console
     from rich.table import Table
 
     table = Table(box=None, header_style="bold")
-    if not verbose:
-        table.add_column("NAME")
-        table.add_column("MODEL")
-        for e in rows:
-            table.add_row(e.name, e.model or "[dim]-[/dim]")
-        Console().print(table)
-        return
-    right = ("CONTEXT", "$/1M IN/OUT", f"{prices.TURNS} TURNS")
-    for col in (
-        "HARNESS",
-        "PROVIDER",
-        "NAME",
-        "SKILLS",
-        "CONTEXT",
-        "MODEL",
-        *right[1:],
-        "DESCRIPTION",
-        *(["PINNED", "SKILL NAMES"] if verbose >= 3 else []),
-    ):
+    for k in shown:
         table.add_column(
-            col,
-            no_wrap=col in ("AGENT", "NAME", "MODEL"),
-            justify="right" if col in right else "left",
+            LS_COLUMNS[k],
+            no_wrap=bool(full) and k in ("name", "model"),
+            justify="right" if k in ("context", "price", "turns") else "left",
         )
-    dash = "[dim]-[/dim]"
     for e in rows:
-        desc = f"[red]{e.error}[/red]" if e.error else e.description or ""
-        size = _tokens(e.context["tokens"]) if e.context else dash
-        per_m, turns = costs(e)
-        table.add_row(
-            e.agent,
-            e.provider,
-            e.name,
-            str(e.skills),
-            size,
-            e.model or dash,
-            per_m or dash,
-            turns or dash,
-            desc,
-            *([str(e.cwd or dash), ", ".join(e.skill_names) or dash] if verbose >= 3 else []),
-        )
-    Console(width=max(120, shutil.get_terminal_size().columns)).print(table)
+        cells = _cells(e, tty=True)
+        if e.error:
+            cells["description"] = f"[red]{e.error}[/red]"
+        table.add_row(*(cells[k] or "[dim]-[/dim]" for k in shown))
+    width = max(120, shutil.get_terminal_size().columns) if full else None
+    Console(width=width).print(table)
 
 
 app.command("list", help="Same as `jk ls`.")(ls)
