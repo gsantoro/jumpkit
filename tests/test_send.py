@@ -367,12 +367,25 @@ def test_cwd_that_is_no_folder_starts_nothing(fake, jk, tmp_path):
     assert code != 0 and "not a directory" in err and not fake.did("pane", "run")
 
 
-def test_cwd_never_starts_a_second_single_instance(single, jk, monkeypatch, tmp_path):
+@pytest.mark.parametrize("workspace", ["w0", "w7"])
+def test_cwd_fails_while_the_single_instance_runs_anywhere(
+    single, jk, monkeypatch, tmp_path, workspace
+):
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
-    there = single.add("router")
+    there = single.add("router", pane=f"{workspace}:p9")
+    code, _, err = jk("send", "-p", "router", "-C", str(tmp_path), "--title", "T", "x")
+    assert code != 0
+    assert f"router in workspace {workspace}, pane {workspace}:p9" in err
+    assert "allows only one instance" in err
+    assert there["prompts"] == [] and not single.did("pane", "run")
+    assert not single.did("agent", "prompt") and not single.did("workspace", "rename")
+
+
+def test_cwd_starts_the_single_instance_when_none_runs(single, jk, monkeypatch, tmp_path):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
     code, _, err = jk("send", "-p", "router", "-C", str(tmp_path), "x")
-    assert code == 0 and "-C ignored" in err
-    assert there["prompts"] and not single.did("pane", "run")
+    assert code == 0, err
+    assert single.find("router")["prompts"]
 
 
 def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
