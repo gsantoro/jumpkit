@@ -32,7 +32,6 @@ class ClaudeAdapter:
     user_skill_roots = ("~/.claude/skills",)
     project_skill_roots = (".claude/skills",)
     probe = measure.PROBE
-    reset = "/clear"
     quit = "/exit"
 
     def parse_probe(self, stdout: str) -> int:

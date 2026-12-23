@@ -37,7 +37,6 @@ class FakeHerdr:
             "agent": kind,
             "agent_status": status,
             "name": name,
-            "agent_session": {"value": "s1"},
             "prompts": [],
         }
         return self.agents[pane]
@@ -109,9 +108,6 @@ class FakeHerdr:
                 a["prompts"].append(text)
                 if text in ("/quit", "/exit") and not self.stubborn:
                     del self.agents[a["pane_id"]]
-                if text in ("/new", "/clear"):  # a new session: Herdr forgets the name
-                    a["agent_session"] = {"value": a["agent_session"]["value"] + "+"}
-                    a["name"] = None
         return {}
 
     def did(self, *prefix):
@@ -321,18 +317,32 @@ def test_the_lowest_idle_instance_wins(fake, jk):
     assert len(second["prompts"]) == 1 and fake.find("script-writer-3")["prompts"] == []
 
 
-@pytest.mark.parametrize(("kind", "reset"), [("pi", "/new"), ("claude", "/clear")])
-def test_fresh_resets_and_keeps_the_name(fake, jk, kind, reset):
-    worker = fake.add("reviewer", kind)
-    code, _, _ = jk("send", "-H", kind, "-p", "reviewer", "--fresh", "x")
-    assert code == 0 and worker["prompts"][0] == reset and worker["prompts"][1].startswith("Read ")
-    assert worker["name"] == "reviewer" and worker["agent_session"]["value"] == "s1+"
+@pytest.mark.parametrize(("kind", "quit_"), [("pi", "/quit"), ("claude", "/exit")])
+def test_fresh_closes_the_idle_instance_and_starts_a_new_one(fake, jk, monkeypatch, kind, quit_):
+    """With no agent_session, as Herdr reports without the agent's integration."""
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    old = fake.add("reviewer", kind, status="done", pane="w0:p30")
+    code, _, err = jk("send", "-H", kind, "-p", "reviewer", "--fresh", "x")
+    assert code == 0, err
+    assert old["prompts"] == [quit_] and fake.did("pane", "close") == [("pane", "close", "w0:p30")]
+    new = fake.find("reviewer")
+    assert new is not old and len(new["prompts"]) == 1 and new["prompts"][0].startswith("Read ")
+    assert len(fake.did("tab", "create")) == 1 and len(fake.did("pane", "run")) == 1
 
 
-def test_fresh_never_resets_a_session_it_started(fake, jk):
+def test_fresh_never_closes_the_callers_pane(fake, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    caller = fake.add("reviewer", pane=SENDER)
+    code, _, _ = jk("send", "-p", "reviewer", "--fresh", "x")
+    assert code == 0 and caller["prompts"] == [] and not fake.did("pane", "close")
+    assert fake.find("reviewer-2")["prompts"]
+
+
+def test_fresh_with_no_instance_just_starts_one(fake, jk):
     code, _, _ = jk("send", "-p", "script-writer", "--fresh", "x")
     prompts = fake.find("script-writer")["prompts"]
     assert code == 0 and len(prompts) == 1 and prompts[0].startswith("Read ")
+    assert not fake.did("pane", "close")
 
 
 def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
@@ -540,14 +550,12 @@ def test_single_send_never_starts_a_second_when_all_are_busy(single, jk, monkeyp
     assert single.find("router-2") is None and not single.did("pane", "run")
 
 
-def test_single_send_ignores_fresh_and_never_resets_the_instance(single, jk):
+def test_single_send_ignores_fresh_and_never_wipes_the_instance(single, jk):
     idle = single.add("router", status="idle")
     code, _, err = jk("send", "-p", "router", "--fresh", "x")
     assert code == 0 and "--fresh ignored" in err
-    assert len(idle["prompts"]) == 1 and idle["prompts"][0].startswith(
-        "Read "
-    )  # no /new, no /clear
-    assert idle["agent_session"]["value"] == "s1"
+    assert len(idle["prompts"]) == 1 and idle["prompts"][0].startswith("Read ")  # no /quit
+    assert not single.did("pane", "close")
 
 
 def test_single_send_to_a_blocked_instance_fails_and_types_nothing(single, jk):
