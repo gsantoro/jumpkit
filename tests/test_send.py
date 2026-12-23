@@ -328,6 +328,51 @@ def test_close_then_send_starts_a_new_instance(fake, jk, monkeypatch, kind, quit
     assert old["prompts"] == [quit_] and new is not old and len(new["prompts"]) == 1
 
 
+def test_cwd_starts_the_agent_in_that_folder(fake, jk, monkeypatch, tmp_path):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    work = tmp_path / "work tree"
+    work.mkdir()
+    elsewhere = fake.add("reviewer")  # idle, but not in that folder
+    code, _, err = jk("send", "-p", "reviewer", "-C", str(work), "x")
+    assert code == 0, err
+    assert elsewhere["prompts"] == [] and fake.find("reviewer-2")["prompts"]
+    (tab,) = fake.did("tab", "create")
+    assert tab[tab.index("--cwd") + 1] == str(work)
+    (run,) = fake.did("pane", "run")
+    assert shlex.split(run[-1])[-2:] == ["-C", str(work)]
+
+
+def test_cwd_reuses_the_idle_instance_in_that_folder(fake, jk, monkeypatch, tmp_path):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    other, there = fake.add("reviewer"), fake.add("reviewer-2")
+    there["cwd"] = str(tmp_path)
+    assert jk("send", "-p", "reviewer", "--cwd", str(tmp_path), "x")[0] == 0
+    assert there["prompts"] and other["prompts"] == [] and not fake.did("pane", "run")
+
+
+def test_cwd_is_ignored_for_a_profile_with_its_own(fake, jk, root, tmp_path):
+    pinned = tmp_path / "vault"
+    pinned.mkdir()
+    make_profile(root, "notes", f"skills: []\ncwd: {pinned}")
+    code, _, err = jk("send", "-p", "notes", "-C", str(tmp_path), "x")
+    assert code == 0 and "-C ignored" in err
+    (run,) = fake.did("pane", "run")
+    assert "-C" not in shlex.split(run[-1])
+
+
+def test_cwd_that_is_no_folder_starts_nothing(fake, jk, tmp_path):
+    code, _, err = jk("send", "-p", "reviewer", "-C", str(tmp_path / "nope"), "x")
+    assert code != 0 and "not a directory" in err and not fake.did("pane", "run")
+
+
+def test_cwd_never_starts_a_second_single_instance(single, jk, monkeypatch, tmp_path):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    there = single.add("router")
+    code, _, err = jk("send", "-p", "router", "-C", str(tmp_path), "x")
+    assert code == 0 and "-C ignored" in err
+    assert there["prompts"] and not single.did("pane", "run")
+
+
 def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
     fake.add("script-writer-2")
     code, out, err = jk("send", "-p", "script-writer", "--wait", "x")
