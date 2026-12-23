@@ -350,14 +350,16 @@ def test_cwd_reuses_the_idle_instance_in_that_folder(fake, jk, monkeypatch, tmp_
     assert there["prompts"] and other["prompts"] == [] and not fake.did("pane", "run")
 
 
-def test_cwd_is_ignored_for_a_profile_with_its_own(fake, jk, root, tmp_path):
+def test_cwd_is_refused_for_a_pinned_profile(fake, jk, root, tmp_path):
     pinned = tmp_path / "vault"
     pinned.mkdir()
     make_profile(root, "notes", f"skills: []\ncwd: {pinned}")
-    code, _, err = jk("send", "-p", "notes", "-C", str(tmp_path), "x")
-    assert code == 0 and "-C ignored" in err
-    (run,) = fake.did("pane", "run")
-    assert "-C" not in shlex.split(run[-1])
+    idle = fake.add("notes")
+    code, _, err = jk("send", "-p", "notes", "-C", str(tmp_path), "--title", "T", "x")
+    assert code != 0
+    assert f"notes is pinned to {pinned}: -C is not allowed for it; send without -C" in err
+    assert idle["prompts"] == [] and not fake.did("pane", "run")
+    assert not fake.did("agent", "prompt") and not fake.did("workspace", "rename")
 
 
 def test_cwd_that_is_no_folder_starts_nothing(fake, jk, tmp_path):
