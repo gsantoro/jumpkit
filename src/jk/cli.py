@@ -13,7 +13,6 @@ import threading
 import time
 from datetime import UTC, datetime
 from importlib import metadata
-from itertools import chain, count
 from pathlib import Path
 from typing import Annotated
 
@@ -804,6 +803,12 @@ def reply(
 
 @app.command()
 def close(
+    target: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="NAME", help="Close only this agent's pane, by the agent's name (w4r-p9-dev)."
+        ),
+    ] = None,
     profile: Annotated[
         str | None,
         typer.Option(
@@ -831,7 +836,7 @@ def close(
     """From inside Herdr: end the finished (idle or done) instances of PROFILE, or of every
     profile, in the CURRENT workspace only, and close their panes; a profile's workspace closes
     once nothing else is in it. Other workspaces are untouched unless --workspace ID or
-    --all-workspaces says so."""
+    --all-workspaces says so. With NAME, close only that agent's pane, single instances too."""
     _need_herdr("close")
     if workspace and all_workspaces:
         raise JkError("use either --workspace or --all-workspaces, not both")
@@ -850,15 +855,17 @@ def close(
                 continue
             if e.error:
                 print(f"jk: close: skipping {e.name}: {e.error}", file=sys.stderr)
-            elif e.single:  # only an explicit -p closes a single instance
+            elif e.single and not target:  # only -p or NAME closes a single instance
                 continue
             else:
                 profiles.append((_identity_of(e.name), e.agent))
     me = os.environ.get("HERDR_PANE_ID")
+    agents = herdr.call("agent", "list").get("agents", [])
     finished = [
         a
-        for a in herdr.call("agent", "list").get("agents", [])
+        for a in agents
         if a.get("name")
+        and (not target or a["name"] == target)
         and a["pane_id"] != me  # never the caller
         and (scope is None or a.get("workspace_id") == scope)
         and a["agent_status"] in READY
@@ -866,6 +873,21 @@ def close(
             a["agent"] == kind and _instance_names(n).fullmatch(a["name"]) for n, kind in profiles
         )
     ]
+    if target and not finished:  # asked for one by name: say why it stays
+        found = next((a for a in agents if a.get("name") == target), None)
+        if not found:
+            why = "no agent has that name"
+        elif found["pane_id"] == me:
+            why = "it is this pane"
+        elif scope and found.get("workspace_id") != scope:
+            why = (
+                f"it is in workspace {found['workspace_id']}; pass --workspace or --all-workspaces"
+            )
+        elif found["agent_status"] not in READY:
+            why = f"it is {found['agent_status']}, not finished"
+        else:
+            why = "it is not an instance of a matching profile"
+        raise JkError(f"jk close: not closing {target}: {why}")
     if not finished:
         print("jk: no finished instances to close", file=sys.stderr)
         return

@@ -513,6 +513,40 @@ def test_close_ends_finished_instances_only(fake, jk):
     assert not fake.did("workspace", "close")
 
 
+def test_close_by_name_leaves_the_other_panes(fake, jk):
+    first = two_instances(fake)
+    first["agent_status"] = "done"
+    code, _, err = jk("close", "w1-p2-script-writer")
+    assert code == 0 and "closed w1-p2-script-writer (pane w1:p2)" in err
+    assert fake.did("pane", "close") == [("pane", "close", "w1:p2")]
+    assert fake.find("w1-p1-script-writer") is first and first["prompts"] == []
+    assert not fake.did("workspace", "close")
+
+
+def test_close_by_name_closes_a_single_instance(single, jk):
+    single.add("router", status="idle", pane="w1:p5")
+    code, _, _ = jk("close", "w1-p5-router")
+    assert code == 0 and single.did("pane", "close") == [("pane", "close", "w1:p5")]
+
+
+@pytest.mark.parametrize(
+    "target,why",
+    [
+        ("w1-p1-script-writer", "it is working"),
+        ("w2-p5-script-writer", "it is in workspace w2"),
+        ("w1-p9-random", "not an instance"),
+        ("nobody", "no agent has that name"),
+    ],
+)
+def test_close_by_name_says_why_it_will_not(fake, jk, target, why):
+    two_instances(fake)
+    fake.add("script-writer", status="idle", pane="w2:p5")
+    fake.add("random", status="idle", pane="w1:p9")
+    code, _, err = jk("close", target)
+    assert code == 1 and why in err
+    assert not fake.did("agent", "prompt") and not fake.did("pane", "close")
+
+
 def test_close_closes_an_emptied_workspace(fake, jk):
     first = two_instances(fake)
     first["agent_status"] = "done"
