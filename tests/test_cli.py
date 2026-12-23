@@ -359,6 +359,13 @@ def test_ls_columns(root, jk):
     )
 
 
+def test_ls_shows_which_profiles_are_pinned(root, jk, tmp_path):
+    make_profile(root, "free", "skills: [a, b]", agent="claude")
+    make_profile(root, "notes", f"skills: []\ncwd: {tmp_path}", agent="claude")
+    rows = {line.split("\t")[2]: line.split("\t")[9:] for line in jk("ls", "-vvv")[1].splitlines()}
+    assert rows == {"free": ["-", "a,b"], "notes": [f"pinned:{tmp_path}", ""]}
+
+
 COST = "cost: {input: 2.0, output: 10.0, cache_read: 0.2, cache_write: 2.5, turns_100: 0.4321}"
 
 
