@@ -4,12 +4,16 @@
 # profiles: -H HARNESS --provider PROVIDER -p NAME; omitted dimensions use config defaults
 jk                                        # list every profile: name and model
 jk ls --verbose                           # harness, provider, skills, context, costs and description too
+jk ls -vvv --columns name,pinned,skill_names  # only these columns: harness, provider, name, skills, context, model, price, turns, description, pinned, skill_names
+jk ls --json                                # every field, for agents and scripts; --columns narrows it
+jk ls -vvv --vim                            # open in vim, read-only and unwrapped
 jk -H claude --provider anthropic          # only Claude Code's Anthropic profiles
 jk new [NAME]                             # create one (name and description required); in a terminal it asks for what the flags leave out
 jk new reviewer -H claude --provider anthropic -s review --set mcp=context7 --set tools=Bash,Read -d 'Review PRs' -y
 jk rm [NAME…] [-H HARNESS] [--provider PROVIDER]   # unlink links; delete real folders only after confirmation
 jk measure [PROFILE…] [-H HARNESS | --all-agents] [--provider PROVIDER]   # runs real sessions (not a dry run)
 jk skills tdd                             # find skills a profile can name: name, origin, path
+jk version                                  # jk's version, and the hash and date of its checkout's last commit
 
 # sessions
 JK_PROFILES=examples/profiles jk -H claude -p example --dry-run   # try the sample profile from a checkout: nothing installed, nothing started
