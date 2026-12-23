@@ -13,6 +13,7 @@ jk new reviewer -H claude --provider anthropic -s review --set mcp=context7 --se
 jk rm [NAME…] [-H HARNESS] [--provider PROVIDER]   # unlink links; delete real folders only after confirmation
 jk measure [PROFILE…] [-H HARNESS | --all-agents] [--provider PROVIDER]   # runs real sessions (not a dry run)
 jk skills tdd                             # find skills a profile can name: name, origin, path
+jk version                                  # jk's version, and the hash and date of its checkout's last commit
 
 # sessions
 JK_PROFILES=examples/profiles jk -H claude -p example --dry-run   # try the sample profile from a checkout: nothing installed, nothing started

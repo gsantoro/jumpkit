@@ -397,6 +397,17 @@ def test_ls_table_in_a_terminal(root, jk, monkeypatch):
     assert "2.2k" in jk("ls", "--verbose")[1]
 
 
+def test_version_names_the_checkout_commit(root, jk, monkeypatch, tmp_path):
+    code, out, _ = jk("version")
+    head = ["git", "-C", str(config.CHECKOUT), "log", "-1", "--format=commit %h %cs"]
+    assert code == 0 and out.startswith("jk ")
+    assert out.splitlines()[1] == subprocess.check_output(head, text=True).strip()
+    defaults = config.defaults_file()  # found through CHECKOUT too, so keep the real one
+    monkeypatch.setattr(config, "defaults_file", lambda: defaults)
+    monkeypatch.setattr(config, "CHECKOUT", tmp_path)
+    assert "not running from a git checkout" in jk("version")[1]
+
+
 def test_ls_json_and_columns(root, jk):
     make_profile(root, "w", f"skills: [a, b]\n{COST}", agent="claude")
     [record] = json.loads(jk("ls", "--json")[1])
