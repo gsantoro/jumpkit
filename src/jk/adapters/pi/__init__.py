@@ -20,7 +20,6 @@ class PiAdapter:
         ".pi/skills",
     )
     probe = measure.PROBE
-    reset = "/new"
     quit = "/quit"
 
     def parse_probe(self, stdout: str) -> int:

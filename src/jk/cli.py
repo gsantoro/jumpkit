@@ -602,21 +602,6 @@ def _start(profile: Profile, name: str, focus: str) -> None:
         )
 
 
-def _reset(seen: dict, profile: Profile) -> None:
-    """Start a new session in a live agent. The agent's reset command opens a new session,
-    which Herdr sees as a new agent: wait for it, then name it again."""
-    pane, name = seen["pane_id"], seen["name"]  # the reset clears the name
-    before = (seen.get("agent_session") or {}).get("value")
-    herdr.call("agent", "prompt", pane, get_adapter(profile.agent).reset)
-    _wait_for(
-        pane,
-        lambda a: (
-            (a.get("agent_session") or {}).get("value") != before and a["agent_status"] in READY
-        ),
-    )
-    herdr.call("agent", "rename", pane, name)
-
-
 def _free_name(identity: str, agents: list[dict]) -> str:
     """The first of <identity>, <identity>-2, ... that no agent in any workspace has."""
     taken = {a["name"] for a in agents if a.get("name")}  # names are unique across workspaces
@@ -670,7 +655,7 @@ def _refuse_second(profile_name: str, kind: str, workspace: str | None, force: b
             )
 
 
-def _instance(profile: Profile, fresh: bool, focus: str) -> str:
+def _instance(profile: Profile, focus: str) -> str:
     """The name of the instance that gets the brief: the first idle one, or a new one. A single
     profile's instance gets it whatever it is doing; a second one is never started."""
     identity = _identity(profile)
@@ -685,14 +670,8 @@ def _instance(profile: Profile, fresh: bool, focus: str) -> str:
         one = idle or mine[0]
         if one["agent_status"] == "blocked":
             raise JkError(f"{one['name']} is waiting for an answer; answer it in its pane first")
-        if fresh:  # the idle one is usually the session the user talks to: never wipe it
-            print(
-                f"jk: --fresh ignored: {one['name']} is a single-instance profile", file=sys.stderr
-            )
         return one["name"]  # a working agent queues the prompt, as a reply to it does
     if idle:
-        if fresh:
-            _reset(idle, profile)
         return idle["name"]
     # the other agent's twin keeps its name
     name = _free_name(identity, herdr.call("agent", "list").get("agents", []))
@@ -706,9 +685,6 @@ def send(
     brief: Annotated[str, typer.Argument(help="The task, or - to read it from stdin.")],
     agent: HarnessOpt = None,
     provider: ProviderOpt = None,
-    fresh: Annotated[
-        bool, typer.Option("--fresh", help="Start a new session first, in a reused agent.")
-    ] = False,
     wait: Annotated[
         bool,
         typer.Option(
@@ -723,7 +699,7 @@ def send(
         ),
     ] = None,
 ) -> None:
-    """From inside Herdr: hand a task to an idle instance of PROFILE, or start one in a new tab of the caller's workspace. Returns at once: the agent reports back with jk reply."""
+    """From inside Herdr: hand a task to an idle instance of PROFILE, or start one in a new tab of the caller's workspace. Returns at once: the agent reports back with jk reply. For a new session instead, run jk close -p PROFILE first."""
     _need_herdr("send")
     prof = load(profile, agent=agent, provider=provider)
     get_adapter(prof.agent).validate(prof)  # a launch's checks, without its session files
@@ -744,7 +720,7 @@ def send(
         ]
         if not others:
             herdr.rename_workspace(here, title)
-    name = _instance(prof, fresh, title or text)
+    name = _instance(prof, title or text)
     sender = os.environ.get("HERDR_PANE_ID")
     if sender and not wait:  # with --wait the sender reads the reply itself
         text = text.rstrip("\n") + REPLY_FOOTER.format(pane=sender)
