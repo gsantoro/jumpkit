@@ -388,6 +388,41 @@ def test_cwd_starts_the_single_instance_when_none_runs(single, jk, monkeypatch, 
     assert single.find("router")["prompts"]
 
 
+def test_new_workspace_starts_a_second_router_that_reports_nothing(single, jk, monkeypatch):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    caller = single.add("router", pane=SENDER)
+    code, _, err = jk("send", "-p", "router", "--new-workspace", "--title", "Side quest", "x")
+    assert code == 0, err
+    (created,) = single.did("workspace", "create")
+    assert "Side quest" in created and "--no-focus" in created
+    assert not single.did("workspace", "rename") and caller["prompts"] == []
+    (prompt,) = single.find("router-2")["prompts"]
+    brief = Path(prompt.removeprefix("Read ").removesuffix(" and do the task in it."))
+    assert brief.read_text() == "x"
+
+
+def test_new_workspace_refuses_wait(fake, jk):
+    code, _, err = jk("send", "-p", "script-writer", "--new-workspace", "--wait", "x")
+    assert code == 1 and "--wait" in err and not fake.did("workspace", "create")
+
+
+def test_new_workspace_takes_a_folder(fake, jk, monkeypatch, tmp_path):
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
+    code, _, err = jk("send", "-p", "reviewer", "--new-workspace", "-C", str(tmp_path), "x")
+    assert code == 0, err
+    (created,) = fake.did("workspace", "create")
+    assert created[created.index("--cwd") + 1] == str(tmp_path)
+    (run,) = fake.did("pane", "run")
+    assert shlex.split(run[-1])[-2:] == ["-C", str(tmp_path)]
+
+
+def test_new_workspace_with_a_folder_never_adds_a_second_single(single, jk, tmp_path):
+    single.add("router", pane="w7:p1")
+    code, _, err = jk("send", "-p", "router", "--new-workspace", "-C", str(tmp_path), "x")
+    assert code != 0 and "allows only one instance" in err
+    assert not single.did("workspace", "create") and not single.did("pane", "run")
+
+
 def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
     fake.add("script-writer-2")
     code, out, err = jk("send", "-p", "script-writer", "--wait", "x")

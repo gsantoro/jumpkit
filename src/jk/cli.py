@@ -556,15 +556,17 @@ def _number(name: str, profile: str) -> int:
     return 1 if name == profile else int(name.rsplit("-", 1)[1])
 
 
-def _new_pane(profile: Profile, name: str, focus: str) -> str:
-    """Each instance gets a tab of its own in the caller's workspace, so it stays next to the router that started it. A caller outside a workspace puts the first instance at the root of a new workspace labelled with the profile, and later ones in tabs there. Tabs read `<focus>[ N]`, the focus being the title given to `jk send`, else the first line of the brief. The instance works in the profile's cwd or else the caller's folder: the folder its agent started in, so relative paths in a brief resolve the same."""
+def _new_pane(profile: Profile, name: str, focus: str, new_workspace: bool) -> str:
+    """Each instance gets a tab of its own in the caller's workspace, so it stays next to the router that started it. A caller outside a workspace puts the first instance at the root of a new workspace labelled with the profile, and later ones in tabs there. With `new_workspace`, the instance gets a workspace of its own instead, labelled with the focus. Tabs read `<focus>[ N]`, the focus being the title given to `jk send`, else the first line of the brief. The instance works in the profile's cwd or else the caller's folder: the folder its agent started in, so relative paths in a brief resolve the same."""
     sender = os.environ.get("HERDR_PANE_ID")
     caller = ((herdr.agent(sender) if sender else None) or {}).get("cwd")
     cwd = str(profile.cwd or caller or Path.cwd())
     label = herdr.tab_label(focus, _number(name, _identity(profile)))
     here = os.environ.get("HERDR_WORKSPACE_ID")
-    label_name = _identity(profile)
-    if here:
+    label_name = herdr.tab_label(focus, 1) if new_workspace else _identity(profile)
+    if new_workspace:
+        space = None
+    elif here:
         space = {"workspace_id": here}
     else:
         spaces = herdr.call("workspace", "list").get("workspaces", [])
@@ -579,9 +581,9 @@ def _new_pane(profile: Profile, name: str, focus: str) -> str:
     return made["root_pane"]["pane_id"]
 
 
-def _start(profile: Profile, name: str, focus: str) -> None:
+def _start(profile: Profile, name: str, focus: str, new_workspace: bool = False) -> None:
     """Start `jk -p PROFILE` in a new pane and give its agent the instance name."""
-    pane = _new_pane(profile, name, focus)
+    pane = _new_pane(profile, name, focus, new_workspace)
     folder = ["-C", str(profile.cwd)] if profile.overridden else []  # jk send -C
     # a pane is a new terminal: this session's nesting guard and one-run --config stay here
     env = ["env", "-u", config.get("session_env"), "-u", config.OVERRIDES_ENV, NO_REGISTER + "=1"]
@@ -672,11 +674,14 @@ def _in_folder(agent: dict, folder: Path) -> bool:
     return bool(where) and Path(where).resolve() == folder.resolve()
 
 
+def _new_name(profile: Profile) -> str:
+    return _free_name(_identity(profile), herdr.call("agent", "list").get("agents", []))
+
+
 def _instance(profile: Profile, focus: str) -> str:
     """The name of the instance that gets the brief: the first idle one, or a new one. With
     `jk send -C`, only an idle one in that folder is reused. A single profile's instance gets it
     whatever it is doing; a second one is never started."""
-    identity = _identity(profile)
     # only the caller's workspace: never hand off to another
     here = os.environ.get("HERDR_WORKSPACE_ID")
     mine = _instances(profile.name, profile.agent, here)
@@ -696,7 +701,7 @@ def _instance(profile: Profile, focus: str) -> str:
     if idle:
         return idle["name"]
     # the other agent's twin keeps its name
-    name = _free_name(identity, herdr.call("agent", "list").get("agents", []))
+    name = _new_name(profile)
     _start(profile, name, focus)
     return name
 
@@ -728,6 +733,13 @@ def send(
             help="Name this task's tab after the work, and the caller's workspace too on a session's first send: a few words, cut at 40 characters. Without it a tab takes the brief's first line and a new workspace is named <profile>.",
         ),
     ] = None,
+    new_workspace: Annotated[
+        bool,
+        typer.Option(
+            "--new-workspace",
+            help="Start a new instance in a workspace of its own, without moving focus. It gets no reply line, so it reports nothing back; close its workspace yourself.",
+        ),
+    ] = False,
 ) -> None:
     """From inside Herdr: hand a task to an idle instance of PROFILE, or start one in a new tab of the caller's workspace. Returns at once: the agent reports back with jk reply. For a new session instead, run jk close -p PROFILE first."""
     _need_herdr("send")
@@ -752,10 +764,12 @@ def send(
             f"{prof.name} cannot name a Herdr agent: a-z first, then a-z, 0-9, - or _, "
             f"at most {NAME_MAX}"
         )
+    if wait and new_workspace:
+        raise JkError("--wait needs a reply, and a --new-workspace instance sends none")
     text = _text(brief, "brief")
     here = os.environ.get("HERDR_WORKSPACE_ID")
     if (
-        title and here
+        title and here and not new_workspace
     ):  # name the workspace once, on the session's first send: it holds only the caller
         others = [
             a
@@ -764,9 +778,13 @@ def send(
         ]
         if not others:
             herdr.rename_workspace(here, title)
-    name = _instance(prof, title or text)
+    if new_workspace:  # never reuses one, so a single profile gets one per workspace
+        name = _new_name(prof)
+        _start(prof, name, title or text, new_workspace=True)
+    else:
+        name = _instance(prof, title or text)
     sender = os.environ.get("HERDR_PANE_ID")
-    if sender and not wait:  # with --wait the sender reads the reply itself
+    if sender and not wait and not new_workspace:  # with --wait the sender reads the reply itself
         text = text.rstrip("\n") + REPLY_FOOTER.format(pane=sender)
     path = _brief_file(name, text)
     line = f"Read {path} and do the task in it."
