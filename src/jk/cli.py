@@ -675,7 +675,7 @@ def _in_folder(agent: dict, folder: Path) -> bool:
 def _instance(profile: Profile, focus: str) -> str:
     """The name of the instance that gets the brief: the first idle one, or a new one. With
     `jk send -C`, only an idle one in that folder is reused. A single profile's instance gets it
-    whatever it is doing and wherever it is; a second one is never started."""
+    whatever it is doing; a second one is never started."""
     identity = _identity(profile)
     # only the caller's workspace: never hand off to another
     here = os.environ.get("HERDR_WORKSPACE_ID")
@@ -689,14 +689,9 @@ def _instance(profile: Profile, focus: str) -> str:
         None,
     )
     if profile.single and mine:
-        one = idle or next((a for a in mine if a["agent_status"] in READY), mine[0])
+        one = idle or mine[0]
         if one["agent_status"] == "blocked":
             raise JkError(f"{one['name']} is waiting for an answer; answer it in its pane first")
-        if folder and not _in_folder(one, folder):
-            print(
-                f"jk: -C ignored: {one['name']} is a single-instance profile and already runs",
-                file=sys.stderr,
-            )
         return one["name"]  # a working agent queues the prompt, as a reply to it does
     if idle:
         return idle["name"]
@@ -717,7 +712,7 @@ def send(
         typer.Option(
             "--cwd",
             "-C",
-            help="The folder the task works in, such as its worktree: the agent starts there, and only an idle instance already there is reused. Refused for a profile pinned to a folder by its cwd.",
+            help="The folder the task works in, such as its worktree: the agent starts there, and only an idle instance already there is reused. Refused for a profile pinned to a folder by its cwd, and for a single-instance profile that is already running.",
         ),
     ] = None,
     wait: Annotated[
@@ -740,6 +735,14 @@ def send(
     if cwd and prof.cwd:
         raise JkError(
             f"{prof.name} is pinned to {prof.cwd}: -C is not allowed for it; send without -C"
+        )
+    if cwd and prof.single and (running := _instances(prof.name, prof.agent, None)):
+        where = ", ".join(
+            f"{a['name']} in workspace {a['workspace_id']}, pane {a['pane_id']}" for a in running
+        )
+        raise JkError(
+            f"{prof.name} allows only one instance and it is already running ({where}); "
+            "-C cannot start another: close it first"
         )
     if cwd:  # load again: skills and MCP servers are looked up from the folder
         prof = load(profile, agent=agent, provider=provider, cwd=cwd)
