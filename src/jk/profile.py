@@ -408,6 +408,7 @@ class Entry:
     cost: dict | None = None  # COST_KEYS, from jk measure
     model: str | None = None
     single: bool = False
+    cwd: Path | None = None  # pinned: jk send -C is refused
     link: Path | None = None  # symlink target, when the entry is a link
     error: str | None = None
 
@@ -461,5 +462,7 @@ def list_profiles() -> list[Entry]:
                     row.cost = conf.get("cost")
                     row.model = conf.get("model")
                     row.single = bool(conf.get("single"))
+                    if conf.get("cwd"):
+                        row.cwd = (entry / Path(conf["cwd"]).expanduser()).absolute()
                 rows.append(row)
     return rows

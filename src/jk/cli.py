@@ -582,6 +582,7 @@ def _new_pane(profile: Profile, name: str, focus: str) -> str:
 def _start(profile: Profile, name: str, focus: str) -> None:
     """Start `jk -p PROFILE` in a new pane and give its agent the instance name."""
     pane = _new_pane(profile, name, focus)
+    folder = ["-C", str(profile.cwd)] if profile.overridden else []  # jk send -C
     # a pane is a new terminal: this session's nesting guard and one-run --config stay here
     env = ["env", "-u", config.get("session_env"), "-u", config.OVERRIDES_ENV, NO_REGISTER + "=1"]
     herdr.call(
@@ -589,7 +590,17 @@ def _start(profile: Profile, name: str, focus: str) -> None:
         "run",
         pane,
         shlex.join(
-            [*env, "jk", "-H", profile.agent, "--provider", profile.provider, "-p", profile.name]
+            [
+                *env,
+                "jk",
+                "-H",
+                profile.agent,
+                "--provider",
+                profile.provider,
+                "-p",
+                profile.name,
+                *folder,
+            ]
         ),
     )
     seen = _wait_for(pane, lambda a: a["agent_status"] in (*READY, "blocked"))
@@ -655,9 +666,16 @@ def _refuse_second(profile_name: str, kind: str, workspace: str | None, force: b
             )
 
 
+def _in_folder(agent: dict, folder: Path) -> bool:
+    """Is Herdr's agent working in exactly this folder?"""
+    where = agent.get("foreground_cwd") or agent.get("cwd")
+    return bool(where) and Path(where).resolve() == folder.resolve()
+
+
 def _instance(profile: Profile, focus: str) -> str:
-    """The name of the instance that gets the brief: the first idle one, or a new one. A single
-    profile's instance gets it whatever it is doing; a second one is never started."""
+    """The name of the instance that gets the brief: the first idle one, or a new one. With
+    `jk send -C`, only an idle one in that folder is reused. A single profile's instance gets it
+    whatever it is doing; a second one is never started."""
     identity = _identity(profile)
     # only the caller's workspace: never hand off to another
     here = os.environ.get("HERDR_WORKSPACE_ID")
@@ -665,7 +683,11 @@ def _instance(profile: Profile, focus: str) -> str:
     for a in mine:
         if a["agent_status"] == "blocked":
             print(f"jk: {a['name']} is waiting for an answer", file=sys.stderr)
-    idle = next((a for a in mine if a["agent_status"] in READY), None)
+    folder = profile.cwd if profile.overridden else None
+    idle = next(
+        (a for a in mine if a["agent_status"] in READY and (not folder or _in_folder(a, folder))),
+        None,
+    )
     if profile.single and mine:
         one = idle or mine[0]
         if one["agent_status"] == "blocked":
@@ -685,6 +707,14 @@ def send(
     brief: Annotated[str, typer.Argument(help="The task, or - to read it from stdin.")],
     agent: HarnessOpt = None,
     provider: ProviderOpt = None,
+    cwd: Annotated[
+        str | None,
+        typer.Option(
+            "--cwd",
+            "-C",
+            help="The folder the task works in, such as its worktree: the agent starts there, and only an idle instance already there is reused. Refused for a profile pinned to a folder by its cwd, and for a single-instance profile that is already running.",
+        ),
+    ] = None,
     wait: Annotated[
         bool,
         typer.Option(
@@ -702,6 +732,20 @@ def send(
     """From inside Herdr: hand a task to an idle instance of PROFILE, or start one in a new tab of the caller's workspace. Returns at once: the agent reports back with jk reply. For a new session instead, run jk close -p PROFILE first."""
     _need_herdr("send")
     prof = load(profile, agent=agent, provider=provider)
+    if cwd and prof.cwd:
+        raise JkError(
+            f"{prof.name} is pinned to {prof.cwd}: -C is not allowed for it; send without -C"
+        )
+    if cwd and prof.single and (running := _instances(prof.name, prof.agent, None)):
+        where = ", ".join(
+            f"{a['name']} in workspace {a['workspace_id']}, pane {a['pane_id']}" for a in running
+        )
+        raise JkError(
+            f"{prof.name} allows only one instance and it is already running ({where}); "
+            "-C cannot start another: close it first"
+        )
+    if cwd:  # load again: skills and MCP servers are looked up from the folder
+        prof = load(profile, agent=agent, provider=provider, cwd=cwd)
     get_adapter(prof.agent).validate(prof)  # a launch's checks, without its session files
     if not PROFILE_NAME.fullmatch(prof.name):
         raise JkError(
@@ -867,7 +911,7 @@ def ls(
             "-v",
             count=True,
             help="Show harness, provider, skills, context, costs and description; "
-            "-vvv also lists each profile's skill names.",
+            "-vvv also lists each profile's pinned folder and skill names.",
         ),
     ] = 0,
 ) -> None:
@@ -910,7 +954,11 @@ def ls(
                         per_m,
                         turns,
                         desc,
-                        *([",".join(e.skill_names)] if verbose >= 3 else []),
+                        *(
+                            [f"pinned:{e.cwd}" if e.cwd else "-", ",".join(e.skill_names)]
+                            if verbose >= 3
+                            else []
+                        ),
                     ]
                 )
             )
@@ -936,7 +984,7 @@ def ls(
         "MODEL",
         *right[1:],
         "DESCRIPTION",
-        *(["SKILL NAMES"] if verbose >= 3 else []),
+        *(["PINNED", "SKILL NAMES"] if verbose >= 3 else []),
     ):
         table.add_column(
             col,
@@ -958,7 +1006,7 @@ def ls(
             per_m or dash,
             turns or dash,
             desc,
-            *([", ".join(e.skill_names) or dash] if verbose >= 3 else []),
+            *([str(e.cwd or dash), ", ".join(e.skill_names) or dash] if verbose >= 3 else []),
         )
     Console(width=max(120, shutil.get_terminal_size().columns)).print(table)
 
