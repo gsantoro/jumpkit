@@ -20,7 +20,6 @@ class Adapter(Protocol):
     user_skill_roots: tuple[str, ...]  # where the agent looks for the user's skills
     project_skill_roots: tuple[str, ...]  # the same, relative to the working directory
     probe: list[str]  # appended to command(): the session reports its context size and exits
-    reset: str  # typed into a running session to start a new one (`jk send --fresh`)
     quit: str  # typed into a running session to end it (`jk close`)
 
     def command(self, profile: Profile) -> list[str]:
