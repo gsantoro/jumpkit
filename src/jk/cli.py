@@ -481,7 +481,8 @@ def switch(
 # --no-focus, give each instance a tab of its own, prompt an agent only once Herdr reports it
 # idle or done, and never close what jk did not open.
 
-NAME_MAX = 29  # Herdr names stop at 32 characters: room for "-<n>"
+NAME_MAX = 29  # the longest profile name jk takes
+PROFILE_PART = 20  # Herdr names stop at 32 characters: the rest is for "<pane>-"
 PROFILE_NAME = re.compile(rf"[a-z][a-z0-9_-]{{0,{NAME_MAX - 1}}}")
 READY = ("idle", "done")
 NO_REGISTER = "JK_NO_REGISTER"  # set in panes `jk send` starts: it names their agent itself
@@ -542,27 +543,31 @@ def _identity(profile: Profile) -> str:
 
 
 def _identity_of(name: str) -> str:
-    if len(name) > NAME_MAX - 5:
+    if len(name) > PROFILE_PART:
         import hashlib
 
-        return f"{name[: NAME_MAX - 14]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+        return f"{name[: PROFILE_PART - 9]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
     return name
 
 
 def _instance_names(profile: str) -> re.Pattern:
-    return re.compile(rf"{re.escape(profile)}(?:-([2-9]|[1-9][0-9]+))?")
+    return re.compile(rf"[a-z0-9]+-[a-z0-9]+-{re.escape(profile)}")
 
 
-def _number(name: str, profile: str) -> int:
-    return 1 if name == profile else int(name.rsplit("-", 1)[1])
+def _agent_name(profile_name: str, pane: str) -> str:
+    """<pane>-<profile>. Herdr names are [a-z][a-z0-9_-] only, so pane w4R:p9 reads w4r-p9."""
+    return f"{pane.lower().replace(':', '-')}-{_identity_of(profile_name)}"
 
 
-def _new_pane(profile: Profile, name: str, focus: str, new_workspace: bool) -> str:
+def _new_pane(profile: Profile, focus: str, new_workspace: bool) -> str:
     """Each instance gets a tab of its own in the caller's workspace, so it stays next to the router that started it. A caller outside a workspace puts the first instance at the root of a new workspace labelled with the profile, and later ones in tabs there. With `new_workspace`, the instance gets a workspace of its own instead, labelled with the focus. Tabs read `<focus>[ N]`, the focus being the title given to `jk send`, else the first line of the brief. The instance works in the profile's cwd or else the caller's folder: the folder its agent started in, so relative paths in a brief resolve the same."""
     sender = os.environ.get("HERDR_PANE_ID")
     caller = ((herdr.agent(sender) if sender else None) or {}).get("cwd")
     cwd = str(profile.cwd or caller or Path.cwd())
-    label = herdr.tab_label(focus, _number(name, _identity(profile)))
+    pattern = _instance_names(_identity(profile))
+    agents = herdr.call("agent", "list").get("agents", [])
+    number = 1 + sum(1 for a in agents if pattern.fullmatch(a.get("name") or ""))
+    label = herdr.tab_label(focus, number)
     here = os.environ.get("HERDR_WORKSPACE_ID")
     label_name = herdr.tab_label(focus, 1) if new_workspace else _identity(profile)
     if new_workspace:
@@ -582,9 +587,10 @@ def _new_pane(profile: Profile, name: str, focus: str, new_workspace: bool) -> s
     return made["root_pane"]["pane_id"]
 
 
-def _start(profile: Profile, name: str, focus: str, new_workspace: bool = False) -> None:
-    """Start `jk -p PROFILE` in a new pane and give its agent the instance name."""
-    pane = _new_pane(profile, name, focus, new_workspace)
+def _start(profile: Profile, focus: str, new_workspace: bool = False) -> str:
+    """Start `jk -p PROFILE` in a new pane, give its agent the instance name and return it."""
+    pane = _new_pane(profile, focus, new_workspace)
+    name = _agent_name(profile.name, pane)
     folder = ["-C", str(profile.cwd)] if profile.overridden else []  # jk send -C
     # a pane is a new terminal: this session's nesting guard and one-run --config stay here
     env = ["env", "-u", config.get("session_env"), "-u", config.OVERRIDES_ENV, NO_REGISTER + "=1"]
@@ -614,32 +620,21 @@ def _start(profile: Profile, name: str, focus: str, new_workspace: bool = False)
             "A Claude Code folder-trust prompt stops coming once you start `claude` in "
             f"{profile.path.resolve().parent} (or a folder above it) and trust it"
         )
-
-
-def _free_name(identity: str, agents: list[dict]) -> str:
-    """The first of <identity>, <identity>-2, ... that no agent in any workspace has."""
-    taken = {a["name"] for a in agents if a.get("name")}  # names are unique across workspaces
-    return next(
-        n for n in chain([identity], (f"{identity}-{i}" for i in count(2))) if n not in taken
-    )
+    return name
 
 
 def _instances(profile_name: str, kind: str, workspace: str | None) -> list[dict]:
-    """The named instances of a profile that run `kind`, lowest number first; only those in
+    """The named instances of a profile that run `kind`, in Herdr's order; only those in
     `workspace` when it is given."""
-    identity = _identity_of(profile_name)
-    pattern = _instance_names(identity)
-    return sorted(
-        (
-            a
-            for a in herdr.call("agent", "list").get("agents", [])
-            if a.get("name")
-            and pattern.fullmatch(a["name"])
-            and a["agent"] == kind
-            and (not workspace or a.get("workspace_id") == workspace)
-        ),
-        key=lambda a: _number(a["name"], identity),
-    )
+    pattern = _instance_names(_identity_of(profile_name))
+    return [
+        a
+        for a in herdr.call("agent", "list").get("agents", [])
+        if a.get("name")
+        and pattern.fullmatch(a["name"])
+        and a["agent"] == kind
+        and (not workspace or a.get("workspace_id") == workspace)
+    ]
 
 
 def _register(profile_name: str, kind: str, pane: str) -> None:
@@ -649,8 +644,7 @@ def _register(profile_name: str, kind: str, pane: str) -> None:
         seen = _wait_for(pane, lambda a: True)
         if seen.get("name"):
             return
-        agents = herdr.call("agent", "list").get("agents", [])
-        herdr.call("agent", "rename", pane, _free_name(_identity_of(profile_name), agents))
+        herdr.call("agent", "rename", pane, _agent_name(profile_name, pane))
     except JkError:
         pass  # Herdr never saw an agent, or is not answering: the session runs unnamed
 
@@ -675,10 +669,6 @@ def _in_folder(agent: dict, folder: Path) -> bool:
     return bool(where) and Path(where).resolve() == folder.resolve()
 
 
-def _new_name(profile: Profile) -> str:
-    return _free_name(_identity(profile), herdr.call("agent", "list").get("agents", []))
-
-
 def _instance(profile: Profile, focus: str) -> str:
     """The name of the instance that gets the brief: the first idle one, or a new one. With
     `jk send -C`, only an idle one in that folder is reused. A single profile's instance gets it
@@ -701,10 +691,7 @@ def _instance(profile: Profile, focus: str) -> str:
         return one["name"]  # a working agent queues the prompt, as a reply to it does
     if idle:
         return idle["name"]
-    # the other agent's twin keeps its name
-    name = _new_name(profile)
-    _start(profile, name, focus)
-    return name
+    return _start(profile, focus)
 
 
 @app.command()
@@ -780,8 +767,7 @@ def send(
         if not others:
             herdr.rename_workspace(here, title)
     if new_workspace:  # never reuses one, so a single profile gets one per workspace
-        name = _new_name(prof)
-        _start(prof, name, title or text, new_workspace=True)
+        name = _start(prof, title or text, new_workspace=True)
     else:
         name = _instance(prof, title or text)
     sender = os.environ.get("HERDR_PANE_ID")
