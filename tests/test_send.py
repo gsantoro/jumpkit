@@ -29,14 +29,15 @@ class FakeHerdr:
         self.panes[f"{ws}:p1"] = {"ws": ws, "w": size[0], "h": size[1]}
         return f"{ws}:p1"
 
-    def add(self, name, kind="pi", status="idle", pane=None):
+    def add(self, profile, kind="pi", status="idle", pane=None):
+        """An agent of `profile`, named as jk names it; None for an unnamed one."""
         pane = pane or f"w0:p{len(self.agents) + 10}"
         self.agents[pane] = {
             "pane_id": pane,
             "workspace_id": pane.split(":")[0],
             "agent": kind,
             "agent_status": status,
-            "name": name,
+            "name": profile and f"{pane.replace(':', '-')}-{profile}",
             "prompts": [],
         }
         return self.agents[pane]
@@ -170,7 +171,7 @@ def test_send_inherits_sender_provider_without_fallback(fake, jk, monkeypatch):
     code, _, err = jk("send", "-p", "script-writer", "x")
     assert code == 1 and "no pi/openai profile 'script-writer'" in err and not fake.calls
     code, _, _ = jk("send", "--provider", "openrouter", "-p", "script-writer", "x")
-    assert code == 0 and fake.find("script-writer") is not None
+    assert code == 0 and fake.find("w1-p1-script-writer") is not None
 
 
 def test_send_uses_target_model_on_same_provider(fake, root, jk, monkeypatch):
@@ -183,7 +184,7 @@ def test_send_uses_target_model_on_same_provider(fake, root, jk, monkeypatch):
     assert code == 0
     [run] = fake.did("pane", "run")
     assert "--provider openai -p script-writer" in run[-1]
-    assert fake.find("script-writer") is not None
+    assert fake.find("w1-p1-script-writer") is not None
 
 
 def test_first_send_opens_the_profile_workspace(fake, root, jk):
@@ -198,10 +199,10 @@ def test_first_send_opens_the_profile_workspace(fake, root, jk):
     assert run == (
         "pane", "run", "w1:p1", "env -u JK_SESSION -u JK_CONFIG_OVERRIDES JK_NO_REGISTER=1 jk -H pi --provider openrouter -p script-writer"
     )  # fmt: skip
-    worker = fake.find("script-writer")
+    worker = fake.find("w1-p1-script-writer")
     assert worker["pane_id"] == "w1:p1"
     path = brief_path(err)
-    assert path.parent == root / "cache/jk/briefs" and path.name.startswith("script-writer-")
+    assert path.parent == root / "cache/jk/briefs" and path.name.startswith("w1-p1-script-writer-")
     assert worker["prompts"] == [f"Read {path} and do the task in it."]
     text = path.read_text()
     assert text.startswith("summarise <url>\n")
@@ -217,7 +218,7 @@ def test_an_instance_opens_a_tab_in_the_callers_workspace(fake, root, jk, monkey
         "tab", "create", "--workspace", "w0", "--cwd", str(root / "notes"),
         "--label", "x",
     )  # fmt: skip
-    assert fake.find("script-writer")["pane_id"].startswith("w0:")
+    assert fake.find("w0-p1-script-writer")["pane_id"].startswith("w0:")
 
 
 def test_the_tab_takes_the_title_when_given(fake, jk, monkeypatch):
@@ -248,31 +249,28 @@ def test_a_busy_instance_gets_a_tab_of_its_own(fake, jk):
     assert code == 0 and tab[:3] == ("tab", "create", "--workspace")
     assert tab[tab.index("--label") + 1] == "x 2"
     assert not fake.did("workspace", "create") and not fake.did("pane", "split")
-    assert busy["prompts"] == [] and len(fake.find("script-writer-2")["prompts"]) == 1
+    assert busy["prompts"] == [] and len(fake.find("w1-p2-script-writer")["prompts"]) == 1
 
 
 def test_a_blocked_instance_is_named_and_skipped(fake, jk):
     blocked = fake.add("script-writer", status="blocked")
     code, _, err = jk("send", "-p", "script-writer", "x")
-    assert code == 0 and "script-writer is waiting for an answer" in err
-    assert blocked["prompts"] == [] and fake.find("script-writer-2")["prompts"]
+    assert code == 0 and "w0-p10-script-writer is waiting for an answer" in err
+    assert blocked["prompts"] == [] and fake.find("w1-p1-script-writer")["prompts"]
 
 
 def test_the_other_agents_twin_keeps_its_name(fake, jk):
     twin = fake.add("reviewer", "claude")
     code, _, _ = jk("send", "-H", "pi", "-p", "reviewer", "x")
     assert code == 0 and twin["prompts"] == []
-    assert fake.find("reviewer-2")["agent"] == "pi" and fake.find("reviewer-2")["prompts"]
+    assert fake.find("w1-p1-reviewer")["agent"] == "pi" and fake.find("w1-p1-reviewer")["prompts"]
 
 
 def test_instances_are_not_capped(fake, jk):
-    for name in (
-        "script-writer",
-        *(f"script-writer-{i}" for i in range(2, 120)),
-    ):
-        fake.add(name, status="working")
+    for _ in range(119):
+        fake.add("script-writer", status="working")
     code, _, _ = jk("send", "-p", "script-writer", "x")
-    assert code == 0 and fake.find("script-writer-120")["prompts"]
+    assert code == 0 and fake.find("w1-p1-script-writer")["prompts"]
 
 
 def test_the_agent_never_becomes_ready(fake, jk):
@@ -285,7 +283,7 @@ def test_the_agent_never_becomes_ready(fake, jk):
 def test_the_started_agent_asks_a_question_first(fake, jk):
     fake.start_status = "blocked"
     code, _, err = jk("send", "-p", "script-writer", "x")
-    worker = fake.find("script-writer")
+    worker = fake.find("w1-p1-script-writer")
     assert code == 1 and "waiting for an answer in its tab" in err
     assert worker is not None and worker["prompts"] == []
 
@@ -306,15 +304,14 @@ def test_an_idle_instance_in_another_workspace_is_not_used(fake, jk, monkeypatch
     code, _, _ = jk("send", "-p", "script-writer", "x")
     [tab] = fake.did("tab", "create")
     assert code == 0 and tab[3] == "w29" and elsewhere["prompts"] == []
-    assert fake.find("script-writer-2")["prompts"]
+    assert fake.find("w29-p1-script-writer")["prompts"]
 
 
-def test_the_lowest_idle_instance_wins(fake, jk):
-    fake.add("script-writer-3")
+def test_the_first_idle_instance_wins(fake, jk):
     fake.add("script-writer", status="working")
-    second = fake.add("script-writer-2")
+    first, second = fake.add("script-writer"), fake.add("script-writer")
     jk("send", "-p", "script-writer", "x")
-    assert len(second["prompts"]) == 1 and fake.find("script-writer-3")["prompts"] == []
+    assert len(first["prompts"]) == 1 and second["prompts"] == []
 
 
 @pytest.mark.parametrize(("kind", "quit_"), [("pi", "/quit"), ("claude", "/exit")])
@@ -324,7 +321,7 @@ def test_close_then_send_starts_a_new_instance(fake, jk, monkeypatch, kind, quit
     assert jk("close", "-H", kind, "-p", "reviewer")[0] == 0
     code, _, err = jk("send", "-H", kind, "-p", "reviewer", "x")
     assert code == 0, err
-    new = fake.find("reviewer")
+    new = fake.find("w0-p1-reviewer")
     assert old["prompts"] == [quit_] and new is not old and len(new["prompts"]) == 1
 
 
@@ -335,7 +332,7 @@ def test_cwd_starts_the_agent_in_that_folder(fake, jk, monkeypatch, tmp_path):
     elsewhere = fake.add("reviewer")  # idle, but not in that folder
     code, _, err = jk("send", "-p", "reviewer", "-C", str(work), "x")
     assert code == 0, err
-    assert elsewhere["prompts"] == [] and fake.find("reviewer-2")["prompts"]
+    assert elsewhere["prompts"] == [] and fake.find("w0-p1-reviewer")["prompts"]
     (tab,) = fake.did("tab", "create")
     assert tab[tab.index("--cwd") + 1] == str(work)
     (run,) = fake.did("pane", "run")
@@ -344,7 +341,7 @@ def test_cwd_starts_the_agent_in_that_folder(fake, jk, monkeypatch, tmp_path):
 
 def test_cwd_reuses_the_idle_instance_in_that_folder(fake, jk, monkeypatch, tmp_path):
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
-    other, there = fake.add("reviewer"), fake.add("reviewer-2")
+    other, there = fake.add("reviewer"), fake.add("reviewer")
     there["cwd"] = str(tmp_path)
     assert jk("send", "-p", "reviewer", "--cwd", str(tmp_path), "x")[0] == 0
     assert there["prompts"] and other["prompts"] == [] and not fake.did("pane", "run")
@@ -375,7 +372,7 @@ def test_cwd_fails_while_the_single_instance_runs_anywhere(
     there = single.add("router", pane=f"{workspace}:p9")
     code, _, err = jk("send", "-p", "router", "-C", str(tmp_path), "--title", "T", "x")
     assert code != 0
-    assert f"router in workspace {workspace}, pane {workspace}:p9" in err
+    assert f"{workspace}-p9-router in workspace {workspace}, pane {workspace}:p9" in err
     assert "allows only one instance" in err
     assert there["prompts"] == [] and not single.did("pane", "run")
     assert not single.did("agent", "prompt") and not single.did("workspace", "rename")
@@ -385,7 +382,7 @@ def test_cwd_starts_the_single_instance_when_none_runs(single, jk, monkeypatch, 
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w0")
     code, _, err = jk("send", "-p", "router", "-C", str(tmp_path), "x")
     assert code == 0, err
-    assert single.find("router")["prompts"]
+    assert single.find("w0-p1-router")["prompts"]
 
 
 def test_new_workspace_starts_a_second_router_that_reports_nothing(single, jk, monkeypatch):
@@ -396,7 +393,7 @@ def test_new_workspace_starts_a_second_router_that_reports_nothing(single, jk, m
     (created,) = single.did("workspace", "create")
     assert "Side quest" in created and "--no-focus" in created
     assert not single.did("workspace", "rename") and caller["prompts"] == []
-    (prompt,) = single.find("router-2")["prompts"]
+    (prompt,) = single.find("w1-p1-router")["prompts"]
     brief = Path(prompt.removeprefix("Read ").removesuffix(" and do the task in it."))
     assert brief.read_text() == "x"
 
@@ -424,13 +421,13 @@ def test_new_workspace_with_a_folder_never_adds_a_second_single(single, jk, tmp_
 
 
 def test_wait_prints_the_reply_and_skips_the_footer(fake, jk):
-    fake.add("script-writer-2")
+    fake.add("script-writer")
     code, out, err = jk("send", "-p", "script-writer", "--wait", "x")
     [prompt] = fake.did("agent", "prompt")
-    assert code == 0 and prompt[2] == "script-writer-2" and prompt[-1] == "--wait"
+    assert code == 0 and prompt[2] == "w0-p10-script-writer" and prompt[-1] == "--wait"
     assert out == "the reply\n" and brief_path(err).read_text() == "x"
     assert fake.calls[-1] == (
-        "agent", "read", "script-writer-2", "--source", "recent", "--lines", "40"
+        "agent", "read", "w0-p10-script-writer", "--source", "recent", "--lines", "40"
     )  # fmt: skip
 
 
@@ -450,8 +447,8 @@ def test_reply_reaches_the_sender(worker, jk):
     code, _, err = jk("reply", "--to", SENDER, "wrote 40-knowledge/videos/x.md")
     path = brief_path(err)
     assert code == 0 and path.read_text() == "wrote 40-knowledge/videos/x.md"
-    assert path.name.startswith("reply-script-writer-")
-    assert worker["prompts"] == [f"Reply from script-writer: read {path}"]
+    assert path.name.startswith("reply-w0-p20-script-writer-")
+    assert worker["prompts"] == [f"Reply from w0-p20-script-writer: read {path}"]
 
 
 def test_reply_to_a_working_sender(worker, jk):
@@ -490,11 +487,11 @@ def test_reply_outside_herdr_or_empty(worker, fake, jk, monkeypatch):
 
 
 def two_instances(fake, second="done"):
-    """The workspace script-writer: script-writer in p1 (left), script-writer-2 in p2 (right)."""
+    """The workspace script-writer: one script-writer in p1 (left), one in p2 (right)."""
     p1 = fake.workspace("script-writer")
     fake.call("pane", "split", p1, "--direction", "right", "--cwd", "/x", "--no-focus")
     first = fake.add("script-writer", status="working", pane=p1)
-    fake.add("script-writer-2", status=second, pane="w1:p2")
+    fake.add("script-writer", status=second, pane="w1:p2")
     fake.calls.clear()
     return first
 
@@ -509,10 +506,10 @@ def _here(request, fake, monkeypatch):
 def test_close_ends_finished_instances_only(fake, jk):
     first = two_instances(fake)
     code, _, err = jk("close", "-p", "script-writer")
-    assert code == 0 and "closed script-writer-2 (pane w1:p2)" in err
+    assert code == 0 and "closed w1-p2-script-writer (pane w1:p2)" in err
     assert fake.did("agent", "prompt") == [("agent", "prompt", "w1:p2", "/quit")]
     assert fake.did("pane", "close") == [("pane", "close", "w1:p2")]
-    assert fake.find("script-writer") is first and first["prompts"] == []
+    assert fake.find("w1-p1-script-writer") is first and first["prompts"] == []
     assert not fake.did("workspace", "close")
 
 
@@ -533,22 +530,20 @@ def test_close_everything_but_the_caller_and_strangers(fake, jk):
     assert code == 0 and fake.did("agent", "prompt") == [
         ("agent", "prompt", claude["pane_id"], "/exit")
     ]
-    assert fake.find("router") and fake.find("random") and fake.find("reviewer") is None
+    assert fake.find(SENDER) and fake.find("w0:p11") and fake.find(claude["pane_id"]) is None
 
 
 def test_close_never_leaves_the_current_workspace(fake, jk):
     fake.add("script-writer", status="idle", pane="w1:p5")
-    other = fake.add("script-writer-2", status="idle", pane="w2:p5")
+    other = fake.add("script-writer", status="idle", pane="w2:p5")
     code, _, _ = jk("close", "-p", "script-writer")
-    assert (
-        code == 0 and fake.find("script-writer") is None and fake.find("script-writer-2") is other
-    )
+    assert code == 0 and fake.find("w1:p5") is None and fake.find("w2:p5") is other
     assert other["prompts"] == []
 
 
 def test_close_all_workspaces_is_explicit(fake, jk):
     fake.add("script-writer", status="idle", pane="w1:p5")
-    fake.add("script-writer-2", status="idle", pane="w2:p5")
+    fake.add("script-writer", status="idle", pane="w2:p5")
     code, _, _ = jk("close", "-p", "script-writer", "--all-workspaces")
     assert code == 0 and len(fake.did("pane", "close")) == 2
 
@@ -625,27 +620,27 @@ def test_single_send_never_starts_a_second_when_all_are_busy(single, jk, monkeyp
     single.workspace("router")
     single.add("router", status="working", pane="w1:p1")
     jk("send", "-p", "router", "x")
-    assert single.find("router-2") is None and not single.did("pane", "run")
+    assert len(single.agents) == 1 and not single.did("pane", "run")
 
 
 def test_single_send_to_a_blocked_instance_fails_and_types_nothing(single, jk):
     blocked = single.add("router", status="blocked")
     code, _, err = jk("send", "-p", "router", "x")
-    assert code != 0 and "router is waiting for an answer" in err
+    assert code != 0 and "w0-p10-router is waiting for an answer" in err
     assert blocked["prompts"] == [] and not single.did("pane", "run")
 
 
 def test_single_send_starts_one_when_none_exists(single, jk):
     code, _, _ = jk("send", "-p", "router", "x")
     assert code == 0 and len(single.did("pane", "run")) == 1
-    assert len(single.find("router")["prompts"]) == 1
+    assert len(single.find("w1-p1-router")["prompts"]) == 1
 
 
 def test_single_send_ignores_another_workspaces_instance(single, jk, monkeypatch):
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
     single.add("router", status="working", pane="w2:p1")
     jk("send", "-p", "router", "x")
-    assert single.find("router-2")["prompts"] and single.find("w2:p1")["prompts"] == []
+    assert single.find("w1-p1-router")["prompts"] and single.find("w2:p1")["prompts"] == []
 
 
 def test_single_send_finds_a_registered_instance_by_name(single, jk):
@@ -675,20 +670,20 @@ def test_close_with_the_profile_closes_a_single_instance(single, jk, monkeypatch
 def test_register_names_an_unnamed_pane(single):
     single.add(None, status="working", pane="w1:p1")
     cli._register("router", "pi", "w1:p1")
-    assert single.find("w1:p1")["name"] == "router"
+    assert single.find("w1:p1")["name"] == "w1-p1-router"
 
 
-def test_register_numbers_after_another_workspaces_instance(single):
+def test_register_names_by_pane_beside_another_workspaces_instance(single):
     single.add("router", pane="w2:p1")
     single.add(None, pane="w1:p1")
     cli._register("router", "pi", "w1:p1")
-    assert single.find("w1:p1")["name"] == "router-2"
+    assert single.find("w1:p1")["name"] == "w1-p1-router"
 
 
 def test_register_never_renames_a_named_pane(single):
     single.add("mine", pane="w1:p1")
     cli._register("router", "pi", "w1:p1")
-    assert single.find("w1:p1")["name"] == "mine"
+    assert single.find("w1:p1")["name"] == "w1-p1-mine"
 
 
 def test_a_pane_started_by_send_does_not_register(single, jk):
@@ -725,7 +720,7 @@ def test_hand_start_names_the_pane_while_the_agent_runs(single, jk, monkeypatch)
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/bin/{name}")
     code, _, err = jk("-p", "router")
     assert code == 0, err
-    assert named_during_run == ["router"]
+    assert named_during_run == ["w1-p1-router"]
 
 
 def test_launch_never_replaces_the_process():
